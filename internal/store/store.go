@@ -18,7 +18,7 @@ type Store struct {
 	aggregateRevision atomic.Uint64
 }
 
-// AggregateRevision changes when an aggregate transaction may have been committed.
+// AggregateRevision возвращает номер версии агрегатов для ключа кэша.
 func (s *Store) AggregateRevision() uint64 {
 	return s.aggregateRevision.Load()
 }
@@ -89,6 +89,7 @@ func (s *Store) WriteBatch(ctx context.Context, writerID string, batchNo int64, 
 	}
 
 	if len(aggs) > 0 {
+		// Объединяем части окна по суммам и количествам, чтобы среднее учитывало все измерения.
 		const q = `INSERT INTO metrics_agg
 			(window_size, bucket, source_id, metric, cnt, sum_v, min_v, max_v, avg_v)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
@@ -116,7 +117,8 @@ func (s *Store) WriteBatch(ctx context.Context, writerID string, batchNo int64, 
 	}
 	err = tx.Commit(ctx)
 	if len(aggs) > 0 {
-		// A failed COMMIT response may also mean the commit succeeded on the server.
+		// Даже если ответ на COMMIT потерян, транзакция могла завершиться.
+		// Меняем версию, чтобы последующие запросы перечитали агрегаты.
 		s.aggregateRevision.Add(1)
 	}
 	return err
@@ -136,6 +138,7 @@ func (s *Store) QueryAggregates(ctx context.Context, f QueryFilter) ([]model.Agg
 		sb   strings.Builder
 		args []any
 	)
+	// Выбираем начала окон из полуоткрытого диапазона [From, To). Значения фильтров передаём параметрами.
 	sb.WriteString(`SELECT window_size, bucket, source_id, metric, cnt, sum_v, min_v, max_v, avg_v
 		FROM metrics_agg WHERE bucket >= $1 AND bucket < $2 AND window_size = $3`)
 	args = append(args, f.From, f.To, f.Window)
@@ -209,7 +212,7 @@ func (s *Store) RecentErrors(ctx context.Context, limit int) ([]ErrorRow, error)
 	return out, rows.Err()
 }
 
-// Sources возвращает известные источники для выпадающего списка в админке.
+// Sources возвращает идентификаторы источников из сохранённых агрегатов.
 func (s *Store) Sources(ctx context.Context) ([]string, error) {
 	rows, err := s.pool.Query(ctx,
 		`SELECT DISTINCT source_id FROM metrics_agg ORDER BY source_id LIMIT 500`)

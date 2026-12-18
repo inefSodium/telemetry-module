@@ -72,6 +72,7 @@ func Default() *Config {
 	return c
 }
 
+// Load накладывает настройки файла на значения по умолчанию, затем применяет переменные окружения.
 func Load(path string) (*Config, error) {
 	c := Default()
 	if path != "" {
@@ -109,6 +110,7 @@ func Load(path string) (*Config, error) {
 	if _, err := bcrypt.Cost([]byte(c.Auth.PasswordHash)); err != nil {
 		return nil, fmt.Errorf("auth.password_hash: ожидается bcrypt-хеш: %w", err)
 	}
+	// Без постоянного ключа токены действуют только до перезапуска сервера.
 	if c.Auth.JWTSecret == "" || c.Auth.JWTSecret == "dev-secret-change-me" {
 		var key [32]byte
 		if _, err := rand.Read(key[:]); err != nil {
@@ -139,6 +141,7 @@ func Load(path string) (*Config, error) {
 	return c, nil
 }
 
+// parseYAML поддерживает секции с парами «ключ: значение» из config.yaml.
 func parseYAML(src string, c *Config) error {
 	section := ""
 	for n, line := range strings.Split(src, "\n") {

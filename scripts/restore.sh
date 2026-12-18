@@ -33,6 +33,7 @@ restore() {
         pg_restore --exit-on-error --no-owner --no-acl -d "$target" "$archive"
     fi
 }
+# Восстанавливаем архив в отдельную базу, чтобы сохранить рабочие данные.
 createdb -- "$target"
 psql -X -v ON_ERROR_STOP=1 -d "$target" -c 'CREATE EXTENSION IF NOT EXISTS timescaledb' -c 'SELECT timescaledb_pre_restore()'
 if ! restore; then

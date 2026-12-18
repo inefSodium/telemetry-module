@@ -32,12 +32,13 @@ type aggregateCache struct {
 	values map[aggregateCacheKey]*aggregateCacheEntry
 }
 
-// load shares a small read across concurrent callers. Large responses and errors
-// are only shared while a lookup is in flight.
+// load объединяет одновременные запросы с одинаковым ключом в одно чтение.
+// Большие ответы и ошибки получают только запросы, уже ожидающие результат.
 func (c *aggregateCache) load(ctx context.Context, key aggregateCacheKey, fetch func(context.Context) ([]byte, error)) ([]byte, error) {
 	c.mu.Lock()
 	if entry := c.values[key]; entry != nil {
 		if entry.expires.IsZero() || time.Now().Before(entry.expires) {
+			// Ждём завершения чтения без блокировки кэша для остальных запросов.
 			ready := entry.ready
 			c.mu.Unlock()
 			select {
@@ -68,7 +69,7 @@ func (c *aggregateCache) load(ctx context.Context, key aggregateCacheKey, fetch 
 	c.values[key] = entry
 	c.mu.Unlock()
 
-	// Do not fail all waiters simply because the first caller disconnected.
+	// Отмена первого запроса не прерывает общее чтение для остальных клиентов.
 	queryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	body, err := fetch(queryCtx)
 	cancel()

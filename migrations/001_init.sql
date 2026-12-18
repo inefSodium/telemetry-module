@@ -1,5 +1,6 @@
 CREATE EXTENSION IF NOT EXISTS timescaledb;
 
+-- Исходные измерения разбиваются на части по времени записи.
 CREATE TABLE IF NOT EXISTS metrics_raw (
     ts        TIMESTAMPTZ      NOT NULL,
     source_id TEXT             NOT NULL,
@@ -9,6 +10,7 @@ CREATE TABLE IF NOT EXISTS metrics_raw (
 SELECT create_hypertable('metrics_raw', 'ts', if_not_exists => TRUE);
 CREATE INDEX IF NOT EXISTS metrics_raw_src_ts ON metrics_raw (source_id, ts DESC);
 
+-- Составной ключ совпадает с ключом окна в движке агрегации.
 CREATE TABLE IF NOT EXISTS metrics_agg (
     window_size TEXT             NOT NULL,
     bucket      TIMESTAMPTZ      NOT NULL,

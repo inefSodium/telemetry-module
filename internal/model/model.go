@@ -10,13 +10,13 @@ type Metric struct {
 	Value    float64
 }
 
-// Incoming — входной DTO. Указатели позволяют отличить
-// отсутствующее поле от нулевого значения.
+// Incoming — измерение до валидации. Указатели позволяют отличить
+// пропущенное поле или null от явно переданного нуля.
 type Incoming struct {
 	SourceID string   `json:"source_id"`
 	Metric   string   `json:"metric"`
 	Value    *float64 `json:"value"`
-	TS       *int64   `json:"ts,omitempty"` // unix millis; отсутствие = время сервера
+	TS       *int64   `json:"ts,omitempty"` // Unix-время в миллисекундах. Пустое поле заменяется временем сервера.
 }
 
 // Batch — пакет от агента.

@@ -68,11 +68,12 @@ func (s *Server) handleAggregates(w http.ResponseWriter, r *http.Request) {
 		From: from.UTC(), To: to.UTC(), Window: window,
 		SourceID: q.Get("source_id"), Metric: q.Get("metric"), Limit: limit,
 	}
+	// Кэшируем запросы с небольшим лимитом и короткими фильтрами.
 	if limit <= 256 && len(f.SourceID) <= 64 && len(f.Metric) <= 64 {
 		size, _ := time.ParseDuration(window)
 		if size >= time.Microsecond && size%time.Microsecond == 0 {
-			// The engine assigns each stored bucket using time.Truncate(size).
-			// No bucket lies between a boundary and the next point on that grid.
+			// Начала окон лежат на сетке с шагом size. Округление границ вверх
+			// сохраняет те же окна в диапазоне [from, to) и позволяет переиспользовать ключ кэша.
 			f.From, f.To = bucketCeiling(f.From, size), bucketCeiling(f.To, size)
 		}
 		key := aggregateCacheKey{filter: f, format: format, revision: s.st.AggregateRevision()}
@@ -116,7 +117,7 @@ type aggregateResponse struct {
 }
 
 func bucketCeiling(t time.Time, size time.Duration) time.Time {
-	// pgx encodes timestamptz at microsecond precision.
+	// pgx передаёт значения timestamptz с точностью до микросекунды.
 	t = t.Truncate(time.Microsecond)
 	floor := t.Truncate(size)
 	if t.Equal(floor) {

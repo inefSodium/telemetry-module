@@ -16,7 +16,7 @@ import (
 
 var idRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`)
 
-// readJSON читает ровно один JSON-документ, включая проверку хвоста.
+// readJSON читает один JSON-документ и отклоняет лишние данные после него.
 func readJSON(r io.Reader, dst any) error {
 	dec := json.NewDecoder(r)
 	if err := dec.Decode(dst); err != nil {
@@ -72,6 +72,7 @@ func (s *Server) acceptBatch(w http.ResponseWriter, r *http.Request, metrics []m
 			errs = append(errs, model.ValidationError{Index: i, SourceID: source, Reason: reason})
 			continue
 		}
+		// При переполнении возвращаем индекс первой необработанной записи для повтора остатка пакета.
 		if !s.eng.Enqueue(m) {
 			nextIndex = i
 			break
@@ -93,6 +94,7 @@ func (s *Server) acceptBatch(w http.ResponseWriter, r *http.Request, metrics []m
 		resp["errors"] = errs[:min(len(errs), 20)]
 	}
 
+	// Статус 202 подтверждает постановку записей в очередь. Фоновая запись в СУБД может быть ещё не завершена.
 	code := http.StatusAccepted
 	if nextIndex < len(metrics) {
 		code = http.StatusServiceUnavailable
@@ -122,6 +124,7 @@ func (s *Server) validate(in model.Incoming, now time.Time) (model.Metric, strin
 		return model.Metric{}, "value: NaN/Inf недопустимы"
 	}
 
+	// Без метки источника используем одно серверное время для всех записей пакета.
 	ts := now
 	if in.TS != nil {
 		ts = time.UnixMilli(*in.TS).UTC()

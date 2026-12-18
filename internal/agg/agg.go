@@ -43,6 +43,7 @@ type accumulator struct {
 }
 
 func (a *accumulator) add(v float64) {
+	// Первое измерение задаёт оба экстремума, даже если его значение отрицательное.
 	if a.cnt == 0 {
 		a.min, a.max = v, v
 	} else {
@@ -57,6 +58,7 @@ func (a *accumulator) add(v float64) {
 	a.sum += v
 }
 
+// batchWriter задаёт только операцию записи, чтобы движок можно было тестировать без СУБД.
 type batchWriter interface {
 	WriteBatch(ctx context.Context, writerID string, batchNo int64, raw []model.Metric, aggregates []model.Aggregate) error
 }
@@ -101,6 +103,7 @@ func toSet(xs []string) map[string]bool {
 func (e *Engine) Allowed(sourceID string) bool {
 	e.aclMu.RLock()
 	defer e.aclMu.RUnlock()
+	// Чёрный список имеет приоритет над белым. Пустой белый список допускает остальные источники.
 	if e.blocked[sourceID] {
 		return false
 	}
@@ -199,8 +202,8 @@ func (e *Engine) RecentErrors() []model.ValidationError {
 	return out
 }
 
-// Run обрабатывает очередь. После отмены контекста принимает остаток
-// уже поставленных записей и завершает запись в пределах срока остановки.
+// Run обрабатывает очередь. После отмены контекста дочитывает буфер
+// и пытается записать остаток в пределах времени штатной остановки.
 func (e *Engine) Run(ctx context.Context) error {
 	var writerID [16]byte
 	if _, err := rand.Read(writerID[:]); err != nil {
@@ -208,6 +211,7 @@ func (e *Engine) Run(ctx context.Context) error {
 	}
 	writer := hex.EncodeToString(writerID[:])
 	var batchNo int64
+	// Карту окон меняет только эта горутина, поэтому ей не нужна отдельная блокировка.
 	open := make(map[windowKey]*accumulator)
 	raw := make([]model.Metric, 0, e.cfg.Ingest.FlushBatch)
 	ticker := time.NewTicker(e.cfg.Ingest.FlushInterval)
@@ -232,6 +236,7 @@ func (e *Engine) Run(ctx context.Context) error {
 		if len(raw) == 0 && len(aggs) == 0 {
 			return nil
 		}
+		// Один номер на весь пакет, включая повторы после ошибки записи.
 		batchNo++
 		for {
 			if stopping != nil && ctx.Err() != nil {
@@ -263,8 +268,8 @@ func (e *Engine) Run(ctx context.Context) error {
 	consume := func(m model.Metric) error {
 		e.accumulate(open, m)
 		raw = append(raw, m)
-		// При заполнении карты сохраняем частичные результаты. Поздние
-		// данные и следующие части того же окна суммируются в базе.
+		// При заполнении карты сохраняем частичные результаты. Поздние записи
+		// и следующие части того же окна объединяются с ними в базе.
 		if len(open) >= e.cfg.Aggregation.MaxOpenWindows {
 			return flush(true)
 		}
@@ -305,6 +310,7 @@ func (e *Engine) accumulate(open map[windowKey]*accumulator, m model.Metric) {
 	windows := e.windows
 	e.windowsMu.RUnlock()
 
+	// Одно измерение учитывается во всех настроенных интервалах по времени источника.
 	for _, w := range windows {
 		k := windowKey{size: w, bucket: m.TS.Truncate(w), source: m.SourceID, metric: m.Metric}
 		acc, ok := open[k]
@@ -321,6 +327,7 @@ func (e *Engine) collect(open map[windowKey]*accumulator, force bool) []model.Ag
 	now := time.Now()
 	var out []model.Aggregate
 	for k, acc := range open {
+		// После окончания окна оставляем запас времени для запоздавших измерений.
 		closed := now.After(k.bucket.Add(k.size + e.cfg.Aggregation.LateArrivalGrace))
 		if !closed && !force {
 			continue

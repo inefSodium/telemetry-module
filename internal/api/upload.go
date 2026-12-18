@@ -46,6 +46,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "ошибка чтения файла: "+err.Error())
 		return
 	}
+	// Импорт файлов использует общую проверку и тот же буфер, что и приём запросов от агентов.
 	s.acceptBatch(w, r, batch.Metrics, invalid)
 }
 

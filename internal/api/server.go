@@ -109,7 +109,7 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
 }
 
-// --- JWT HS256 ---
+// Выпуск и проверка JWT с подписью HMAC-SHA256.
 
 var errBadToken = errors.New("недействительный токен")
 
@@ -146,6 +146,7 @@ func (s *Server) verifyToken(tok string) error {
 	if err != nil {
 		return errBadToken
 	}
+	// После проверки подписи сверяем срок действия и имя администратора.
 	var claims struct {
 		Sub string `json:"sub"`
 		Exp int64  `json:"exp"`

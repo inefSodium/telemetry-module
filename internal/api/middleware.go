@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// LatencyMetrics — скользящее окно для расчёта перцентилей времени ответа.
+// LatencyMetrics хранит недавние замеры для перцентилей и максимум с момента запуска.
 type LatencyMetrics struct {
 	mu       sync.Mutex
 	samples  []time.Duration
@@ -38,6 +38,7 @@ func (lm *LatencyMetrics) Observe(d time.Duration) {
 
 func (lm *LatencyMetrics) Snapshot() map[string]any {
 	lm.mu.Lock()
+	// Сортируем копию после снятия блокировки, чтобы не задерживать запись новых замеров.
 	samples := slices.Clone(lm.samples)
 	requests, maximum := lm.requests, lm.maximum
 	lm.mu.Unlock()

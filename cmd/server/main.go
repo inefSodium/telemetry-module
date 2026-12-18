@@ -41,6 +41,7 @@ func run(configPath string) error {
 	defer st.Close()
 
 	eng := agg.New(cfg, st)
+	// Воркер продолжает принимать записи от активных HTTP-обработчиков до остановки сервера.
 	workerCtx, stopWorker := context.WithCancel(context.Background())
 	defer stopWorker()
 	done := make(chan error, 1)
@@ -79,6 +80,7 @@ func run(configPath string) error {
 		_ = srv.Close()
 	}
 	log.Println("остановка: сбрасываем буфер в СУБД")
+	// После завершения HTTP-обработчиков воркер дочитывает очередь и сбрасывает остаток в СУБД.
 	stopWorker()
 	return errors.Join(runErr, err, <-done)
 }

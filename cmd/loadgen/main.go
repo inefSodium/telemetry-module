@@ -74,6 +74,7 @@ func run() error {
 	var wg sync.WaitGroup
 	rng := rand.New(rand.NewSource(42))
 	for w := 0; w < *workers; w++ {
+		// Готовим JSON один раз на воркер, чтобы сериализация не попадала в замер запроса.
 		var body []byte
 		if method == http.MethodPost {
 			payload := model.Batch{Metrics: make([]model.Incoming, *batch)}
@@ -109,11 +110,13 @@ func run() error {
 			if elapsed > *duration {
 				elapsed = *duration
 			}
+			// Считаем общий план с начала прогона, чтобы задержки тиков не задавали темп нагрузки.
 			due := int(elapsed.Seconds() * requestsPerSecond)
 			for scheduled < due {
 				select {
 				case jobs <- start.Add(time.Duration(float64(time.Second) * float64(scheduled+1) / requestsPerSecond)):
 				default:
+					// Очередь заполнена, поэтому фиксируем пропуск генератора отдельно от ошибок API.
 					skipped++
 				}
 				scheduled++
@@ -156,6 +159,7 @@ func run() error {
 	for _, code := range codes {
 		labels = append(labels, fmt.Sprintf("%d=%d", code, status[code]))
 	}
+	// Фактический темп учитывает время завершения последних запросов.
 	elapsed := time.Since(start)
 	fmt.Printf("http_target=%.2f duration=%s wall=%s scheduled=%d sent=%d http_per_sec=%.2f skipped=%d failed=%d statuses=[%s]\n", requestsPerSecond, *duration, elapsed.Round(time.Millisecond), scheduled, len(latencies), float64(len(latencies))/elapsed.Seconds(), skipped, failed, strings.Join(labels, " "))
 	fmt.Printf("accepted=%d rejected=%d p50=%s p95=%s p99=%s max=%s launch_lag_max=%s\n", accepted, rejected, at(50), at(95), at(99), at(100), maxLaunchLag)
@@ -165,6 +169,7 @@ func run() error {
 	return nil
 }
 
+// send измеряет задержку на клиенте до полного чтения ответа.
 func send(client *http.Client, method, url string, body []byte) (out result) {
 	start := time.Now()
 	defer func() { out.latency = time.Since(start) }()

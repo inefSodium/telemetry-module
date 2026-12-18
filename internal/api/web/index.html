@@ -105,6 +105,7 @@ th{background:#f4f4f5}
 
 <script>
 const $ = s => document.querySelector(s);
+// Токен хранится в сессии вкладки. При получении 401 панель возвращается к форме входа.
 let token = sessionStorage.getItem('tok') || '';
 let timer = null, rpsPrev = null;
 
@@ -143,6 +144,7 @@ async function tick(){
     let rps = 0, records = 0;
     if (rpsPrev) {
       const elapsed = (now - rpsPrev.t) / 1000;
+      // Скорость считаем по изменению накопительных счётчиков за время между опросами.
       rps = Math.max(0, (s.requests_total - rpsPrev.requests) / elapsed);
       records = Math.max(0, (s.accepted - rpsPrev.accepted) / elapsed);
     }
@@ -254,6 +256,7 @@ async function handleFiles(files) {
   try {
     if (file.size >= 10 * 1024 * 1024) throw new Error('Файл должен быть меньше 10 МиБ');
     if (!/\.(json|csv)$/i.test(file.name)) throw new Error('Выберите файл JSON или CSV');
+    // Браузер предварительно проверяет JSON. Окончательная проверка записей выполняется на сервере.
     if (/\.json$/i.test(file.name)) {
       const batch = JSON.parse(await file.text());
       if (!Array.isArray(batch?.metrics) || !batch.metrics.length || batch.metrics.length > 5000) {

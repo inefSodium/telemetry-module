@@ -7,6 +7,7 @@ backup() (
     target="/backups/telemetry_$(printf '%s' "$PGDATABASE")_$stamp.dump"
     tmp=$(mktemp /backups/.telemetry.XXXXXX)
     trap 'rm -f -- "$tmp"' EXIT
+    # Публикуем архив после успешного копирования и проверки его оглавления.
     timeout 1800 pg_dump -Fc -f "$tmp" && pg_restore --list "$tmp" >/dev/null || exit 1
     mv -- "$tmp" "$target"
     find /backups -maxdepth 1 -type f -name 'telemetry_*.dump' -mtime +7 -exec rm -- {} +
