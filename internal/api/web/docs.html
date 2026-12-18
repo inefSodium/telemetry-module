@@ -1,0 +1,20 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<title>API — документация</title>
+<style>body{font:14px/1.5 system-ui;margin:0;padding:24px}h1{font-size:20px}code{background:#f4f4f5;padding:2px 4px}</style>
+<h1>Telemetry Module — REST API</h1>
+<p>Спецификация OpenAPI 3.0: <a href="/openapi.yaml">/openapi.yaml</a></p>
+<p>Основные методы:</p>
+<ul>
+<li><code>POST /api/v1/ingest</code> — приём пакета метрик</li>
+<li><code>POST /api/v1/admin/upload</code> — загрузка файла с метриками (JSON/CSV)</li>
+<li><code>GET /api/v1/aggregates?window=1m0s&amp;from=...&amp;to=...&amp;source_id=...&amp;format=csv</code></li>
+<li><code>POST /api/v1/admin/login</code> — получение JWT</li>
+<li><code>GET /api/v1/admin/stats</code> — нагрузка и состояние буфера</li>
+<li><code>GET /api/v1/admin/metrics</code> — перцентили и максимум задержки</li>
+<li><code>GET /api/v1/admin/errors</code> — журнал валидации</li>
+<li><code>GET /api/v1/admin/sources</code> — известные источники</li>
+<li><code>GET, PUT /api/v1/admin/acl</code> — списки источников</li>
+<li><code>PUT /api/v1/admin/windows</code> — настройка окон</li>
+<li><code>GET /api/v1/health</code> — готовность СУБД</li>
+</ul>
+<p><a href="/">← панель администратора</a></p></html>

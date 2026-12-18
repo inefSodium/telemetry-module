@@ -1,0 +1,62 @@
+services:
+  db:
+    image: timescale/timescaledb:2.14.2-pg16
+    environment:
+      POSTGRES_USER: telemetry
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-telemetry}
+      POSTGRES_DB: telemetry
+    ports:
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U telemetry -d telemetry"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  app:
+    build: .
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      SERVER_ADDR: ":8080"
+      DATABASE_DSN: "${DATABASE_DSN:-postgres://telemetry:${DB_PASSWORD:-telemetry}@db:5432/telemetry?sslmode=disable}"
+      AUTH_PASSWORD_HASH: "${AUTH_PASSWORD_HASH:-}"
+      AUTH_JWT_SECRET: "${AUTH_JWT_SECRET:-}"
+      GOMEMLIMIT: 400MiB
+    mem_limit: 512m
+    stop_grace_period: 65s
+    restart: unless-stopped
+
+  web:
+    image: nginx:1.28-alpine
+    depends_on:
+      - app
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8085}:8080"
+    volumes:
+      - ./scripts/web.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./internal/api/web:/usr/share/nginx/html:ro
+    restart: unless-stopped
+
+  backup:
+    image: timescale/timescaledb:2.14.2-pg16
+    depends_on:
+      db: {condition: service_healthy}
+    entrypoint: ["/bin/sh", "/scripts/backup.sh", "--schedule"]
+    environment:
+      PGHOST: db
+      PGUSER: telemetry
+      PGPASSWORD: ${DB_PASSWORD:-telemetry}
+      PGDATABASE: "${BACKUP_DB:-telemetry}"
+      PGCONNECT_TIMEOUT: 5
+    volumes:
+      - ./scripts:/scripts:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    restart: unless-stopped
+
+volumes:
+  dbdata:

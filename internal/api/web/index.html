@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Телеметрия — панель администратора</title>
+<style>
+:root{--bd:#d4d4d8;--bg:#fafafa;--fg:#18181b;--mut:#52525b;--ok:#15803d;--err:#b91c1c}
+*{box-sizing:border-box}
+body{font:14px/1.5 system-ui,Segoe UI,sans-serif;margin:0;padding:24px;color:var(--fg);background:var(--bg)}
+h1{font-size:20px;margin:0 0 16px}h2{font-size:16px;margin:24px 0 8px}
+.card{background:#fff;border:1px solid var(--bd);border-radius:8px;padding:16px;margin-bottom:16px}
+label{display:block;margin-bottom:8px;font-weight:600}
+input,select,button{font:inherit;padding:6px 10px;border:1px solid var(--bd);border-radius:6px}
+button{background:#18181b;color:#fff;border-color:#18181b;cursor:pointer}
+button:hover{background:#27272a}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.kpi{background:#fff;border:1px solid var(--bd);border-radius:8px;padding:12px}
+.kpi b{display:block;font-size:22px}
+.kpi span{color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse;background:#fff}
+th,td{border:1px solid var(--bd);padding:6px 8px;text-align:left;font-variant-numeric:tabular-nums}
+th{background:#f4f4f5}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+.err{color:var(--err);font-weight:600}.ok{color:var(--ok)}
+[hidden]{display:none!important}
+.upload-zone{border:2px dashed var(--bd);border-radius:8px;padding:24px;text-align:center;cursor:pointer;transition:all 0.2s}
+.upload-zone:hover{border-color:#2563eb;background:#f0f9ff}
+.upload-zone.dragover{border-color:#2563eb;background:#dbeafe}
+.source-tag{display:inline-block;background:#e0e7ff;color:#3730a3;padding:2px 8px;border-radius:12px;font-size:12px;margin:2px}
+</style></head><body>
+<h1>Телеметрия — панель администратора</h1>
+
+<section class="card" id="loginCard">
+<h2 style="margin-top:0">Вход</h2>
+<form id="loginForm" class="row">
+  <div><label for="u">Логин</label><input id="u" name="u" value="admin" autocomplete="username" required></div>
+  <div><label for="p">Пароль</label><input id="p" name="p" type="password" autocomplete="current-password" required></div>
+  <button type="submit">Войти</button>
+</form>
+<p id="loginMsg" role="alert" class="err"></p>
+</section>
+
+<main id="app" hidden>
+<div class="row" style="justify-content:space-between">
+  <p style="margin:0">Обновление каждые 2 с. <a href="/docs">Документация API</a></p>
+  <button id="logout" type="button">Выйти</button>
+</div>
+
+<h2>Текущая нагрузка</h2>
+<div class="grid" id="kpis" aria-live="polite"></div>
+
+<h2>Загрузка данных из файла</h2>
+<div class="card">
+  <div class="upload-zone" id="uploadZone">
+    <p style="margin:0 0 8px;font-size:16px">📁 Перетащите файл сюда или нажмите для выбора</p>
+    <p style="margin:0;color:var(--mut);font-size:12px">Поддерживаются форматы JSON и CSV (до 10 МБ)</p>
+    <input type="file" id="fileInput" accept=".json,.csv" style="display:none">
+  </div>
+  <div id="uploadResult" style="margin-top:12px"></div>
+  <details style="margin-top:12px">
+    <summary style="cursor:pointer;color:#2563eb">Формат файлов</summary>
+    <div style="margin-top:8px;font-size:13px">
+      <p><b>JSON:</b> <code>{"metrics":[{"source_id":"sensor-01","metric":"cpu","value":42.5,"ts":1700000000000}]}</code></p>
+      <p><b>CSV:</b> <code>source_id,metric,value,ts_unix_millis</code><br>
+      <code>sensor-01,cpu,42.5,1700000000000</code></p>
+      <p>Поле <code>ts</code> необязательно — если отсутствует, используется время сервера.</p>
+    </div>
+  </details>
+</div>
+
+<h2>Агрегированные данные</h2>
+<form id="qForm" class="row card">
+  <div><label for="win">Окно</label><select id="win"></select></div>
+  <div><label for="src">Источник</label><input id="src" placeholder="любой"></div>
+  <div><label for="met">Метрика</label><input id="met" placeholder="любая"></div>
+  <div><label for="mins">Период, мин</label><input id="mins" type="number" value="30" min="1" max="10080"></div>
+  <button type="submit">Показать</button>
+  <button type="button" id="csv">Скачать CSV</button>
+</form>
+<div id="aggSummary" style="margin-bottom:12px"></div>
+<div style="overflow:auto;max-height:400px"><table id="aggTable">
+<thead><tr><th>Окно</th><th>Начало</th><th>Источник</th><th>Метрика</th><th>Кол-во</th><th>Min</th><th>Avg</th><th>Max</th></tr></thead>
+<tbody></tbody></table></div>
+
+<h2>Окна агрегации</h2>
+<div class="card">
+  <p style="margin:0 0 8px;color:var(--mut)">Текущие окна: <span id="currentWindows"></span></p>
+  <form id="wForm" class="row">
+    <div style="flex:1"><label for="ws">Интервалы через запятую</label><input id="ws" style="width:100%" value="10s,1m,5m"></div>
+    <button type="submit">Применить</button>
+  </form>
+</div>
+
+<h2>Списки источников</h2>
+<form id="aclForm" class="row card">
+  <div style="flex:1"><label for="allow">Белый список (пусто = все)</label><input id="allow" style="width:100%"></div>
+  <div style="flex:1"><label for="block">Чёрный список</label><input id="block" style="width:100%"></div>
+  <button type="submit">Сохранить</button>
+</form>
+
+<h2>Журнал ошибок валидации</h2>
+<div style="overflow:auto;max-height:240px"><table id="errTable">
+<thead><tr><th>Время</th><th>Источник</th><th>Причина</th></tr></thead><tbody></tbody></table></div>
+<p id="msg" role="status"></p>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+let token = sessionStorage.getItem('tok') || '';
+let timer = null, rpsPrev = null;
+
+const api = async (path, opts = {}) => {
+  const r = await fetch(path, {...opts, headers: {
+    'Content-Type':'application/json', ...(token ? {Authorization:'Bearer '+token} : {}), ...(opts.headers||{})
+  }});
+  if (r.status === 401) { logout(); throw new Error('сессия истекла'); }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || r.statusText);
+  return body;
+};
+const msg = (t, ok) => { $('#msg').textContent = t; $('#msg').className = ok ? 'ok' : 'err'; };
+
+$('#loginForm').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const d = await api('/api/v1/admin/login', {method:'POST', body: JSON.stringify({username:$('#u').value, password:$('#p').value})});
+    token = d.token; sessionStorage.setItem('tok', token); enter();
+  } catch (err) { $('#loginMsg').textContent = err.message; }
+};
+$('#logout').onclick = logout;
+function logout(){ token=''; sessionStorage.removeItem('tok'); clearInterval(timer); $('#app').hidden=true; $('#loginCard').hidden=false; }
+
+async function enter(){
+  $('#loginCard').hidden = true; $('#app').hidden = false; $('#loginMsg').textContent='';
+  await loadACL(); await tick(); timer = setInterval(tick, 2000);
+}
+
+function kpi(label, value){ return '<div class="kpi"><b>'+value+'</b><span>'+label+'</span></div>'; }
+
+async function tick(){
+  try {
+    const s = await api('/api/v1/admin/stats');
+    const now = Date.now();
+    let rps = 0, records = 0;
+    if (rpsPrev) {
+      const elapsed = (now - rpsPrev.t) / 1000;
+      rps = Math.max(0, (s.requests_total - rpsPrev.requests) / elapsed);
+      records = Math.max(0, (s.accepted - rpsPrev.accepted) / elapsed);
+    }
+    rpsPrev = {requests: s.requests_total, accepted: s.accepted, t: now};
+    const pct = s.buffer_cap > 0 ? (100*s.buffer_len/s.buffer_cap).toFixed(1) : '0';
+    $('#kpis').innerHTML =
+      kpi('HTTP-запросов/с', rps.toFixed(0)) +
+      kpi('Принято записей/с', records.toFixed(0)) +
+      kpi('Принято всего', s.accepted) +
+      kpi('Отклонено', s.rejected) +
+      kpi('Буфер', s.buffer_len+' / '+s.buffer_cap+' ('+pct+'%)') +
+      kpi('Записано в СУБД', s.flushed) +
+      kpi('Окон записано', s.windows_flushed) +
+      kpi('Открытых окон', s.open_windows) +
+      kpi('Последний сброс, мс', s.last_flush_ms) +
+      kpi('Heap, МБ', s.heap_mb.toFixed(1)) +
+      kpi('Ошибок сброса', s.flush_errors) +
+      kpi('Отброшено', s.dropped) +
+      kpi('Задержка приёма, мкс', s.avg_ingest_us) +
+      kpi('Latency p95, мс', (s.latency_p95_ms||0).toFixed(2)) +
+      kpi('Latency p99, мс', (s.latency_p99_ms||0).toFixed(2));
+
+    const sel = $('#win'), cur = sel.value;
+    sel.innerHTML = s.windows.map(w => '<option>'+w+'</option>').join('');
+    if (s.windows.includes(cur)) sel.value = cur;
+    $('#currentWindows').textContent = s.windows.join(', ');
+
+    const e = await api('/api/v1/admin/errors');
+    $('#errTable tbody').innerHTML = (e.persisted||[]).slice(0,50).map(r =>
+      '<tr><td>'+new Date(r.ts).toLocaleTimeString()+'</td><td>'+esc(r.source_id||'—')+'</td><td>'+esc(r.reason)+'</td></tr>').join('')
+      || '<tr><td colspan="3">Ошибок нет</td></tr>';
+  } catch (err) { msg(err.message); }
+}
+const esc = t => String(t).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+function query(){
+  const to = new Date(), from = new Date(to - (+$('#mins').value||30)*60000);
+  const p = new URLSearchParams({window:$('#win').value, from:from.toISOString(), to:to.toISOString()});
+  if ($('#src').value) p.set('source_id', $('#src').value);
+  if ($('#met').value) p.set('metric', $('#met').value);
+  return p;
+}
+$('#qForm').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const d = await api('/api/v1/aggregates?'+query());
+    $('#aggTable tbody').innerHTML = d.data.map(a => '<tr><td>'+a.window_size+'</td><td>'+
+      new Date(a.bucket).toLocaleString()+'</td><td>'+esc(a.source_id)+'</td><td>'+esc(a.metric)+
+      '</td><td>'+a.count+'</td><td>'+a.min.toFixed(2)+'</td><td>'+a.avg.toFixed(2)+'</td><td>'+a.max.toFixed(2)+'</td></tr>').join('')
+      || '<tr><td colspan="8">Данных за период нет</td></tr>';
+    const sources = Object.create(null);
+    d.data.forEach(a => {
+      if (!sources[a.source_id]) sources[a.source_id] = {count:0, metrics:new Set()};
+      sources[a.source_id].count += a.count;
+      sources[a.source_id].metrics.add(a.metric);
+    });
+    const summary = Object.entries(sources).map(([id, s]) =>
+      '<span class="source-tag">'+esc(id)+': '+s.count+' записей, '+s.metrics.size+' метрик</span>'
+    ).join(' ');
+    $('#aggSummary').innerHTML = summary ? '<b>Источники:</b> '+summary : '';
+    msg('Записей: '+d.count, true);
+  } catch (err) { msg(err.message); }
+};
+$('#csv').onclick = () => {
+  const p = query(); p.set('format','csv');
+  fetch('/api/v1/aggregates?'+p).then(r=>{
+    if (!r.ok) throw new Error('Экспорт не выполнен: HTTP '+r.status);
+    return r.blob();
+  }).then(b=>{
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b); a.download = 'aggregates.csv'; a.click(); URL.revokeObjectURL(a.href);
+  }).catch(err=>msg(err.message));
+};
+$('#wForm').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const windows = $('#ws').value.split(',').map(v=>v.trim()).filter(Boolean);
+    await api('/api/v1/admin/windows', {method:'PUT', body: JSON.stringify({windows})});
+    msg('Окна агрегации обновлены', true);
+  } catch (err) { msg(err.message); }
+};
+async function loadACL(){
+  const d = await api('/api/v1/admin/acl');
+  $('#allow').value = (d.allowed||[]).join(','); $('#block').value = (d.blocked||[]).join(',');
+}
+$('#aclForm').onsubmit = async e => {
+  e.preventDefault();
+  const split = v => v.split(',').map(x=>x.trim()).filter(Boolean);
+  try {
+    await api('/api/v1/admin/acl', {method:'PUT', body: JSON.stringify({allowed:split($('#allow').value), blocked:split($('#block').value)})});
+    msg('Списки источников сохранены', true);
+  } catch (err) { msg(err.message); }
+};
+
+const uploadZone = $('#uploadZone');
+const fileInput = $('#fileInput');
+uploadZone.onclick = () => fileInput.click();
+uploadZone.ondragover = e => { e.preventDefault(); uploadZone.classList.add('dragover'); };
+uploadZone.ondragleave = () => uploadZone.classList.remove('dragover');
+uploadZone.ondrop = e => { e.preventDefault(); uploadZone.classList.remove('dragover'); handleFiles(e.dataTransfer.files); };
+fileInput.onchange = e => handleFiles(e.target.files);
+
+async function handleFiles(files) {
+  if (files.length === 0) return;
+  const file = files[0];
+  const formData = new FormData();
+  formData.append('file', file);
+  $('#uploadResult').innerHTML = '<p>Загрузка '+esc(file.name)+'...</p>';
+  try {
+    if (file.size >= 10 * 1024 * 1024) throw new Error('Файл должен быть меньше 10 МиБ');
+    if (!/\.(json|csv)$/i.test(file.name)) throw new Error('Выберите файл JSON или CSV');
+    if (/\.json$/i.test(file.name)) {
+      const batch = JSON.parse(await file.text());
+      if (!Array.isArray(batch?.metrics) || !batch.metrics.length || batch.metrics.length > 5000) {
+        throw new Error('JSON должен содержать от 1 до 5000 записей в массиве metrics');
+      }
+      const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+      const i = batch.metrics.findIndex(m => !m || typeof m.source_id !== 'string' || !id.test(m.source_id) ||
+        typeof m.metric !== 'string' || !id.test(m.metric) || !Number.isFinite(m.value) ||
+        (m.ts != null && !Number.isSafeInteger(m.ts)));
+      if (i !== -1) throw new Error('Неверные поля в записи № '+(i+1));
+    }
+    const r = await fetch('/api/v1/admin/upload', {
+      method: 'POST',
+      headers: {Authorization: 'Bearer '+token},
+      body: formData
+    });
+    const d = await r.json();
+    if (!r.ok && d.accepted === undefined) throw new Error(d.error || 'ошибка загрузки');
+    $('#uploadResult').innerHTML =
+      (d.next_index !== undefined ? '<p class="err">Буфер заполнен. Повторите отправку с записи № '+(d.next_index+1)+'</p>' : '')+
+      '<p>Загружено: '+d.accepted+' из '+d.total+' записей</p>'+
+      (d.rejected > 0 ? '<p class="err">✗ Отклонено: '+d.rejected+'</p>' : '')+
+      (d.errors && d.errors.length > 0 ? '<details><summary>Ошибки</summary><pre>'+esc(JSON.stringify(d.errors,null,2))+'</pre></details>' : '');
+  } catch (err) {
+    $('#uploadResult').innerHTML = '<p class="err">✗ '+esc(err.message)+'</p>';
+  }
+}
+
+if (token) enter();
+</script></body></html>

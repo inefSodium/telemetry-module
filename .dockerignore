@@ -1,0 +1,4 @@
+backups/
+.env
+.env.*
+.git/

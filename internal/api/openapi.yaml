@@ -1,0 +1,357 @@
+openapi: 3.0.3
+info:
+  title: REST API модуля телеметрии
+  version: 1.0.0
+servers:
+  - url: /
+paths:
+  /api/v1/ingest:
+    post:
+      summary: Принять JSON-пакет
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [metrics]
+              properties:
+                metrics:
+                  type: array
+                  minItems: 1
+                  maxItems: 5000
+                  items: {$ref: '#/components/schemas/Incoming'}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '400': {$ref: '#/components/responses/InvalidBatch'}
+        '413': {$ref: '#/components/responses/Size'}
+        '503': {$ref: '#/components/responses/Partial'}
+  /api/v1/aggregates:
+    get:
+      summary: Получить агрегаты
+      parameters:
+        - {name: window, in: query, description: По умолчанию первое настроенное окно, schema: {type: string, example: 1m}}
+        - {name: from, in: query, description: Начало диапазона включительно, schema: {type: string, format: date-time}}
+        - {name: to, in: query, description: Конец диапазона исключительно, schema: {type: string, format: date-time}}
+        - {name: source_id, in: query, schema: {type: string}}
+        - {name: metric, in: query, schema: {type: string}}
+        - {name: format, in: query, schema: {type: string, enum: [json, csv], default: json}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100000, default: 10000}}
+      responses:
+        '200':
+          description: Агрегаты в заданном формате
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count, window, data]
+                properties:
+                  count: {type: integer}
+                  window: {type: string}
+                  data:
+                    type: array
+                    items: {$ref: '#/components/schemas/Aggregate'}
+            text/csv:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '500': {$ref: '#/components/responses/DatabaseError'}
+  /api/v1/health:
+    get:
+      summary: Проверить доступность СУБД
+      responses:
+        '200': {$ref: '#/components/responses/Health'}
+        '503': {$ref: '#/components/responses/Health'}
+  /api/v1/admin/login:
+    post:
+      summary: Получить JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string}
+                password: {type: string, format: password}
+      responses:
+        '200':
+          description: Токен и срок его действия в секундах
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expires_in]
+                properties:
+                  token: {type: string}
+                  expires_in: {type: integer}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/admin/upload:
+    post:
+      summary: Загрузить JSON или CSV
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '400': {$ref: '#/components/responses/InvalidBatch'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/Size'}
+        '503': {$ref: '#/components/responses/Partial'}
+  /api/v1/admin/stats:
+    get:
+      summary: Получить счётчики, состояние буфера и задержки
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Текущее состояние
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Timing'}
+                  - type: object
+                    properties:
+                      accepted: {type: integer}
+                      rejected: {type: integer}
+                      flushed: {type: integer}
+                      flush_errors: {type: integer}
+                      dropped: {type: integer}
+                      windows_flushed: {type: integer}
+                      buffer_len: {type: integer}
+                      buffer_cap: {type: integer}
+                      open_windows: {type: integer}
+                      last_flush_ms: {type: integer}
+                      avg_ingest_us: {type: string}
+                      heap_mb: {type: number}
+                      sys_mb: {type: number}
+                      goroutines: {type: integer}
+                      uptime_windows: {type: integer}
+                      windows: {type: array, items: {type: string}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/admin/metrics:
+    get:
+      summary: Получить показатели задержки
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Текущие показатели и целевые границы
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Timing'}
+                  - type: object
+                    properties:
+                      rps_target: {type: integer}
+                      latency_limit: {type: integer, description: мс}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/admin/errors:
+    get:
+      summary: Получить журнал ошибок валидации
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Сохранённые ошибки и недавние ошибки в памяти
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  persisted:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        ts: {type: string, format: date-time}
+                        source_id: {type: string}
+                        reason: {type: string}
+                  in_memory: {type: array, nullable: true, items: {$ref: '#/components/schemas/ValidationError'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/DatabaseError'}
+  /api/v1/admin/sources:
+    get:
+      summary: Получить известные источники
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Идентификаторы источников
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sources: {type: array, nullable: true, items: {type: string}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/DatabaseError'}
+  /api/v1/admin/acl:
+    get:
+      summary: Прочитать списки источников
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {$ref: '#/components/responses/ACL'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    put:
+      summary: Заменить списки источников
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ACL'}
+      responses:
+        '200': {$ref: '#/components/responses/ACL'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/admin/windows:
+    put:
+      summary: Заменить список окон
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Windows'}
+      responses:
+        '200':
+          description: Применённые окна
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Windows'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  schemas:
+    Incoming:
+      type: object
+      required: [source_id, metric, value]
+      properties:
+        source_id: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$'}
+        metric: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$'}
+        value: {type: number, format: double}
+        ts: {type: integer, format: int64, nullable: true, description: Unix-время в миллисекундах}
+    Aggregate:
+      type: object
+      required: [window_size, bucket, source_id, metric, count, sum, min, max, avg]
+      properties:
+        window_size: {type: string}
+        bucket: {type: string, format: date-time}
+        source_id: {type: string}
+        metric: {type: string}
+        count: {type: integer, format: int64}
+        sum: {type: number}
+        min: {type: number}
+        max: {type: number}
+        avg: {type: number}
+    Timing:
+      type: object
+      properties:
+        requests_total: {type: integer, format: int64}
+        latency_p50_ms: {type: number}
+        latency_p95_ms: {type: number}
+        latency_p99_ms: {type: number}
+        latency_max_ms: {type: number}
+    ValidationError:
+      type: object
+      properties:
+        index: {type: integer, minimum: 0}
+        source_id: {type: string}
+        reason: {type: string}
+    BatchResult:
+      type: object
+      required: [accepted, rejected, total]
+      properties:
+        accepted: {type: integer}
+        rejected: {type: integer}
+        total: {type: integer}
+        errors:
+          type: array
+          maxItems: 20
+          items: {$ref: '#/components/schemas/ValidationError'}
+        error: {type: string}
+        next_index: {type: integer, minimum: 0, description: Первый необработанный индекс при 503}
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+    ACL:
+      type: object
+      properties:
+        allowed: {type: array, nullable: true, items: {type: string}}
+        blocked: {type: array, nullable: true, items: {type: string}}
+    Windows:
+      type: object
+      required: [windows]
+      properties:
+        windows:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items: {type: string, example: 5m}
+  responses:
+    Accepted:
+      description: Записи поставлены в очередь
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/BatchResult'}
+    InvalidBatch:
+      description: Пакет неверен или все записи отклонены
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - {$ref: '#/components/schemas/Error'}
+              - {$ref: '#/components/schemas/BatchResult'}
+    Partial:
+      description: Очередь заполнена, повторить только остаток начиная с next_index
+      headers:
+        Retry-After:
+          schema: {type: integer}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/BatchResult'}
+    Health:
+      description: Состояние подключения к базе
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              status: {type: string, enum: [ok, degraded]}
+              database: {type: boolean}
+    ACL:
+      description: Списки источников
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ACL'}
+    Size:
+      description: Превышен размер пакета или тела запроса
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    BadRequest:
+      description: Некорректные данные
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unauthorized:
+      description: Неверные учётные данные или токен
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    DatabaseError:
+      description: Ошибка обращения к СУБД
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}

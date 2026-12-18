@@ -1,0 +1,28 @@
+server:
+  addr: "127.0.0.1:8080"
+  read_timeout: 10s
+  write_timeout: 15s
+  max_body_bytes: 4194304
+
+database:
+  dsn: "postgres://telemetry:telemetry@localhost:5432/telemetry?sslmode=disable"
+  max_conns: 8
+
+ingest:
+  buffer_size: 100000
+  flush_interval: 1s
+  flush_batch: 5000
+  max_batch_items: 5000
+  max_skew_future: 60s
+  max_skew_past: 24h
+  allowed_sources: []
+  blocked_sources: []
+
+aggregation:
+  windows: [1m, 5m, 1h]
+  late_arrival_grace: 2m
+  max_open_windows: 20000
+
+auth:
+  admin_user: "admin"
+  token_ttl: 12h
