@@ -44,6 +44,7 @@ func run() error {
 		*rate < 0 || (*rate == 0 && *recordRate <= 0) || *limit < 0 {
 		return fmt.Errorf("недопустимые параметры нагрузки")
 	}
+	// Сценарий ingest отправляет измерения, а query читает готовые агрегаты.
 	method := http.MethodPost
 	path := "/api/v1/ingest"
 	switch *mode {
@@ -60,15 +61,18 @@ func run() error {
 	if *url == "" {
 		*url = "http://localhost:8085" + path
 	}
+	// Без http-rps превращаем темп записей в темп запросов с учётом размера пакета.
 	requestsPerSecond := float64(*rate)
 	if *rate == 0 {
 		requestsPerSecond = float64(*recordRate) / float64(*batch)
 	}
+	// Отправители используют общий HTTP-клиент, чтобы переиспользовать соединения.
 	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
 		MaxIdleConns: *workers, MaxIdleConnsPerHost: *workers, MaxConnsPerHost: *workers,
 	}}
 	defer client.CloseIdleConnections()
 
+	// В jobs передаётся запланированное время отправки, по которому измеряется отставание.
 	jobs := make(chan time.Time, max(*workers, min(100000, int(requestsPerSecond/4)+1)))
 	results := make(chan result, *workers)
 	var wg sync.WaitGroup
@@ -125,6 +129,7 @@ func run() error {
 				break
 			}
 		}
+		// После окончания подачи нагрузки ждём ответы на все уже поставленные задания.
 		close(jobs)
 		wg.Wait()
 		close(results)
@@ -163,6 +168,7 @@ func run() error {
 	elapsed := time.Since(start)
 	fmt.Printf("http_target=%.2f duration=%s wall=%s scheduled=%d sent=%d http_per_sec=%.2f skipped=%d failed=%d statuses=[%s]\n", requestsPerSecond, *duration, elapsed.Round(time.Millisecond), scheduled, len(latencies), float64(len(latencies))/elapsed.Seconds(), skipped, failed, strings.Join(labels, " "))
 	fmt.Printf("accepted=%d rejected=%d p50=%s p95=%s p99=%s max=%s launch_lag_max=%s\n", accepted, rejected, at(50), at(95), at(99), at(100), maxLaunchLag)
+	// При включённом пороге учитываем максимальную задержку, ошибки, пропуски и полноту приёма POST.
 	if *limit > 0 && (failed != 0 || skipped != 0 || at(100) > *limit || (method == http.MethodPost && accepted != len(latencies)**batch)) {
 		return fmt.Errorf("нагрузочный критерий не выполнен")
 	}
@@ -194,6 +200,7 @@ func send(client *http.Client, method, url string, body []byte) (out result) {
 			out.status = 0
 		}
 	}
+	// Дочитываем тело до конца, чтобы замер включал получение ответа и соединение можно было переиспользовать.
 	if _, err := io.Copy(io.Discard, rsp.Body); err != nil {
 		out.status = 0
 	}

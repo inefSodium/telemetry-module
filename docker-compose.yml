@@ -1,4 +1,5 @@
 services:
+  # TimescaleDB хранит исходные измерения, агрегаты и журнал в постоянном томе.
   db:
     image: timescale/timescaledb:2.14.2-pg16
     environment:
@@ -9,6 +10,7 @@ services:
       - "127.0.0.1:${DB_PORT:-5433}:5432"
     volumes:
       - dbdata:/var/lib/postgresql/data
+      # При первичной инициализации тома PostgreSQL выполняет SQL из этой папки.
       - ./migrations:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U telemetry -d telemetry"]
@@ -17,6 +19,7 @@ services:
       retries: 20
     restart: unless-stopped
 
+  # Go-сервис проверяет запросы, буферизует записи и записывает их в БД по внутренней сети.
   app:
     build: .
     depends_on:
@@ -28,9 +31,11 @@ services:
       AUTH_JWT_SECRET: "${AUTH_JWT_SECRET:-}"
       GOMEMLIMIT: 400MiB
     mem_limit: 512m
+    # Docker даёт Go-серверу время завершить запросы и попытаться записать остаток очереди.
     stop_grace_period: 65s
     restart: unless-stopped
 
+  # Nginx отдаёт статику и направляет запросы API к app, а порт хоста доступен только локально.
   web:
     image: nginx:1.28-alpine
     depends_on:
@@ -42,6 +47,7 @@ services:
       - ./internal/api/web:/usr/share/nginx/html:ro
     restart: unless-stopped
 
+  # Отдельный контейнер запускает копирование БД по расписанию и сохраняет архивы на хосте.
   backup:
     image: timescale/timescaledb:2.14.2-pg16
     depends_on:

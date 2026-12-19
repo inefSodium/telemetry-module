@@ -8,6 +8,7 @@ import (
 	"time"
 )
 
+// Сравниваем набор начал окон до и после округления обеих границ.
 func TestBucketCeilingPreservesHalfOpenGrid(t *testing.T) {
 	start := time.Date(2026, 12, 17, 15, 20, 0, 0, time.UTC)
 	for _, offset := range []time.Duration{0, time.Nanosecond, time.Microsecond, 30 * time.Second, time.Minute} {
@@ -25,6 +26,7 @@ func TestBucketCeilingPreservesHalfOpenGrid(t *testing.T) {
 	}
 }
 
+// Проверяем совместное чтение с одним ключом и отдельное чтение при смене ревизии или формата.
 func TestAggregateCacheSharesReadsAndRefreshesAfterWrite(t *testing.T) {
 	var cache aggregateCache
 	var reads atomic.Int32

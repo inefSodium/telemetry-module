@@ -24,6 +24,7 @@ func NewLatencyMetrics(maxSize int) *LatencyMetrics {
 func (lm *LatencyMetrics) Observe(d time.Duration) {
 	lm.mu.Lock()
 	defer lm.mu.Unlock()
+	// После заполнения кольцевого буфера новый замер заменяет самый старый.
 	if len(lm.samples) < lm.maxSize {
 		lm.samples = append(lm.samples, d)
 	} else {
@@ -43,6 +44,7 @@ func (lm *LatencyMetrics) Snapshot() map[string]any {
 	requests, maximum := lm.requests, lm.maximum
 	lm.mu.Unlock()
 	slices.Sort(samples)
+	// После сортировки берём замер по рангу и переводим длительность в миллисекунды.
 	percentile := func(p int) float64 {
 		if len(samples) == 0 {
 			return 0
@@ -58,7 +60,7 @@ func (lm *LatencyMetrics) Snapshot() map[string]any {
 	}
 }
 
-// latencyMiddleware измеряет время обработки каждого HTTP-запроса.
+// latencyMiddleware измеряет длительность HTTP-обработчика со стороны приложения.
 func latencyMiddleware(lm *LatencyMetrics) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

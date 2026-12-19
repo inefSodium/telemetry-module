@@ -6,6 +6,7 @@ import (
 	"time"
 )
 
+// handleStats объединяет показатели движка, памяти Go и задержек HTTP.
 func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
@@ -22,6 +23,7 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, snap)
 }
 
+// handleErrors возвращает сохранённый журнал и отдельный снимок последних ошибок в памяти.
 func (s *Server) handleErrors(w http.ResponseWriter, r *http.Request) {
 	dbRows, err := s.st.RecentErrors(r.Context(), 100)
 	if err != nil {
@@ -31,6 +33,7 @@ func (s *Server) handleErrors(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"persisted": dbRows, "in_memory": s.eng.RecentErrors()})
 }
 
+// handleSources читает идентификаторы источников, по которым уже сохранены агрегаты.
 func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 	ids, err := s.st.Sources(r.Context())
 	if err != nil {
@@ -45,6 +48,7 @@ func (s *Server) handleGetACL(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"allowed": allowed, "blocked": blocked})
 }
 
+// handlePutACL проверяет идентификаторы перед полной заменой обоих списков источников.
 func (s *Server) handlePutACL(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Allowed []string `json:"allowed"`
@@ -64,6 +68,7 @@ func (s *Server) handlePutACL(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"allowed": in.Allowed, "blocked": in.Blocked})
 }
 
+// handlePutWindows разбирает интервалы и применяет их к дальнейшей обработке измерений в воркере.
 func (s *Server) handlePutWindows(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Windows []string `json:"windows"`

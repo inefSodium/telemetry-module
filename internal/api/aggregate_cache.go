@@ -14,6 +14,7 @@ const (
 	aggregateCacheBytes = 32 << 10
 )
 
+// Фильтр, формат и ревизия отделяют разные выборки и версии данных.
 type aggregateCacheKey struct {
 	filter   store.QueryFilter
 	format   string
@@ -24,7 +25,8 @@ type aggregateCacheEntry struct {
 	body    []byte
 	err     error
 	expires time.Time
-	ready   chan struct{}
+	// Закрытие ready сообщает ожидающим запросам, что тело ответа и ошибка уже заполнены.
+	ready chan struct{}
 }
 
 type aggregateCache struct {
@@ -32,8 +34,7 @@ type aggregateCache struct {
 	values map[aggregateCacheKey]*aggregateCacheEntry
 }
 
-// load объединяет одновременные запросы с одинаковым ключом в одно чтение.
-// Большие ответы и ошибки получают только запросы, уже ожидающие результат.
+// load объединяет одновременные запросы по одному ключу и ненадолго сохраняет небольшие успешные ответы.
 func (c *aggregateCache) load(ctx context.Context, key aggregateCacheKey, fetch func(context.Context) ([]byte, error)) ([]byte, error) {
 	c.mu.Lock()
 	if entry := c.values[key]; entry != nil {
@@ -50,6 +51,7 @@ func (c *aggregateCache) load(ctx context.Context, key aggregateCacheKey, fetch 
 		}
 		delete(c.values, key)
 	}
+	// При достижении лимита освобождаем место после завершённого чтения или выполняем запрос напрямую.
 	if len(c.values) >= aggregateCacheSlots {
 		for k, entry := range c.values {
 			if !entry.expires.IsZero() {
@@ -65,6 +67,7 @@ func (c *aggregateCache) load(ctx context.Context, key aggregateCacheKey, fetch 
 	if c.values == nil {
 		c.values = make(map[aggregateCacheKey]*aggregateCacheEntry)
 	}
+	// Регистрируем чтение под мьютексом, чтобы следующий запрос мог ждать его результат.
 	entry := &aggregateCacheEntry{ready: make(chan struct{})}
 	c.values[key] = entry
 	c.mu.Unlock()
@@ -76,6 +79,7 @@ func (c *aggregateCache) load(ctx context.Context, key aggregateCacheKey, fetch 
 	c.mu.Lock()
 	entry.body, entry.err = body, err
 	entry.expires = time.Now().Add(aggregateCacheTTL)
+	// Ошибки и большие тела получают текущие ожидающие запросы, но в кэше они не остаются.
 	if err != nil || len(body) > aggregateCacheBytes {
 		delete(c.values, key)
 	}

@@ -109,6 +109,7 @@ const $ = s => document.querySelector(s);
 let token = sessionStorage.getItem('tok') || '';
 let timer = null, rpsPrev = null;
 
+// Общий вызов API прикладывает токен, обрабатывает отказ доступа и возвращает разобранный JSON.
 const api = async (path, opts = {}) => {
   const r = await fetch(path, {...opts, headers: {
     'Content-Type':'application/json', ...(token ? {Authorization:'Bearer '+token} : {}), ...(opts.headers||{})
@@ -120,6 +121,7 @@ const api = async (path, opts = {}) => {
 };
 const msg = (t, ok) => { $('#msg').textContent = t; $('#msg').className = ok ? 'ok' : 'err'; };
 
+// Форма отправляет учётные данные, затем сохраняет выданный сервером токен для этой вкладки.
 $('#loginForm').onsubmit = async e => {
   e.preventDefault();
   try {
@@ -130,6 +132,7 @@ $('#loginForm').onsubmit = async e => {
 $('#logout').onclick = logout;
 function logout(){ token=''; sessionStorage.removeItem('tok'); clearInterval(timer); $('#app').hidden=true; $('#loginCard').hidden=false; }
 
+// При входе читаем настройки и запускаем периодическое обновление панели.
 async function enter(){
   $('#loginCard').hidden = true; $('#app').hidden = false; $('#loginMsg').textContent='';
   await loadACL(); await tick(); timer = setInterval(tick, 2000);
@@ -172,6 +175,7 @@ async function tick(){
     if (s.windows.includes(cur)) sel.value = cur;
     $('#currentWindows').textContent = s.windows.join(', ');
 
+    // В видимый журнал выводим ошибки, сохранённые в БД.
     const e = await api('/api/v1/admin/errors');
     $('#errTable tbody').innerHTML = (e.persisted||[]).slice(0,50).map(r =>
       '<tr><td>'+new Date(r.ts).toLocaleTimeString()+'</td><td>'+esc(r.source_id||'—')+'</td><td>'+esc(r.reason)+'</td></tr>').join('')
@@ -180,6 +184,7 @@ async function tick(){
 }
 const esc = t => String(t).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 
+// Из формы берём размер окна и фильтры, а период переводим в абсолютный диапазон UTC.
 function query(){
   const to = new Date(), from = new Date(to - (+$('#mins').value||30)*60000);
   const p = new URLSearchParams({window:$('#win').value, from:from.toISOString(), to:to.toISOString()});
@@ -190,11 +195,13 @@ function query(){
 $('#qForm').onsubmit = async e => {
   e.preventDefault();
   try {
+    // Таблица показывает уже рассчитанные сервером агрегаты для выбранного диапазона.
     const d = await api('/api/v1/aggregates?'+query());
     $('#aggTable tbody').innerHTML = d.data.map(a => '<tr><td>'+a.window_size+'</td><td>'+
       new Date(a.bucket).toLocaleString()+'</td><td>'+esc(a.source_id)+'</td><td>'+esc(a.metric)+
       '</td><td>'+a.count+'</td><td>'+a.min.toFixed(2)+'</td><td>'+a.avg.toFixed(2)+'</td><td>'+a.max.toFixed(2)+'</td></tr>').join('')
       || '<tr><td colspan="8">Данных за период нет</td></tr>';
+    // Сводка суммирует количество исходных измерений в полученных окнах по каждому источнику.
     const sources = Object.create(null);
     d.data.forEach(a => {
       if (!sources[a.source_id]) sources[a.source_id] = {count:0, metrics:new Set()};
@@ -208,6 +215,7 @@ $('#qForm').onsubmit = async e => {
     msg('Записей: '+d.count, true);
   } catch (err) { msg(err.message); }
 };
+// Запрашиваем ту же выборку в CSV и скачиваем готовые байты ответа.
 $('#csv').onclick = () => {
   const p = query(); p.set('format','csv');
   fetch('/api/v1/aggregates?'+p).then(r=>{
@@ -218,6 +226,7 @@ $('#csv').onclick = () => {
     a.href = URL.createObjectURL(b); a.download = 'aggregates.csv'; a.click(); URL.revokeObjectURL(a.href);
   }).catch(err=>msg(err.message));
 };
+// PUT отправляет полный новый набор длительностей для последующей обработки измерений.
 $('#wForm').onsubmit = async e => {
   e.preventDefault();
   try {
@@ -230,6 +239,7 @@ async function loadACL(){
   const d = await api('/api/v1/admin/acl');
   $('#allow').value = (d.allowed||[]).join(','); $('#block').value = (d.blocked||[]).join(',');
 }
+// PUT целиком заменяет белый и чёрный списки, введённые в форме.
 $('#aclForm').onsubmit = async e => {
   e.preventDefault();
   const split = v => v.split(',').map(x=>x.trim()).filter(Boolean);
@@ -247,6 +257,7 @@ uploadZone.ondragleave = () => uploadZone.classList.remove('dragover');
 uploadZone.ondrop = e => { e.preventDefault(); uploadZone.classList.remove('dragover'); handleFiles(e.dataTransfer.files); };
 fileInput.onchange = e => handleFiles(e.target.files);
 
+// Выбор файла и перетаскивание используют один путь загрузки через multipart.
 async function handleFiles(files) {
   if (files.length === 0) return;
   const file = files[0];
@@ -275,6 +286,7 @@ async function handleFiles(files) {
     });
     const d = await r.json();
     if (!r.ok && d.accepted === undefined) throw new Error(d.error || 'ошибка загрузки');
+    // При заполнении буфера показываем номер первой необработанной записи с нумерацией от единицы.
     $('#uploadResult').innerHTML =
       (d.next_index !== undefined ? '<p class="err">Буфер заполнен. Повторите отправку с записи № '+(d.next_index+1)+'</p>' : '')+
       '<p>Загружено: '+d.accepted+' из '+d.total+' записей</p>'+

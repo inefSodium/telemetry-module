@@ -14,9 +14,11 @@ import (
 	"telemetry/internal/store"
 )
 
+// handleAggregates проверяет параметры и возвращает сохранённые результаты в JSON или CSV.
 func (s *Server) handleAggregates(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
+	// Одинаковые длительности вроде 1m и 60s приводим к одному строковому значению.
 	window := q.Get("window")
 	if window == "" {
 		window = s.eng.Windows()[0]
@@ -28,6 +30,7 @@ func (s *Server) handleAggregates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Если клиент не передал границы, выбираем окна, начавшиеся за последний час.
 	to := time.Now()
 	from := to.Add(-time.Hour)
 	var err error
@@ -56,6 +59,7 @@ func (s *Server) handleAggregates(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// По умолчанию выдаём JSON, а CSV формируем по явной просьбе клиента.
 	format := q.Get("format")
 	if format != "" && format != "json" && format != "csv" {
 		writeErr(w, http.StatusBadRequest, "format: ожидается json или csv")
@@ -72,10 +76,10 @@ func (s *Server) handleAggregates(w http.ResponseWriter, r *http.Request) {
 	if limit <= 256 && len(f.SourceID) <= 64 && len(f.Metric) <= 64 {
 		size, _ := time.ParseDuration(window)
 		if size >= time.Microsecond && size%time.Microsecond == 0 {
-			// Начала окон лежат на сетке с шагом size. Округление границ вверх
-			// сохраняет те же окна в диапазоне [from, to) и позволяет переиспользовать ключ кэша.
+			// Округление границ вверх сохраняет набор начал окон в [from, to) и стабилизирует ключ кэша.
 			f.From, f.To = bucketCeiling(f.From, size), bucketCeiling(f.To, size)
 		}
+		// После записи новых агрегатов хранилище меняет ревизию, и запрос получает новый ключ кэша.
 		key := aggregateCacheKey{filter: f, format: format, revision: s.st.AggregateRevision()}
 		body, err := s.aggregates.load(r.Context(), key, func(ctx context.Context) ([]byte, error) {
 			rows, err := s.st.QueryAggregates(ctx, f)
@@ -110,12 +114,14 @@ func (s *Server) handleAggregates(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, aggregateResponse{len(rows), window, rows})
 }
 
+// Внешний Count считает строки ответа, а Count каждой строки считает измерения внутри окна.
 type aggregateResponse struct {
 	Count  int               `json:"count"`
 	Window string            `json:"window"`
 	Data   []model.Aggregate `json:"data"`
 }
 
+// bucketCeiling возвращает ближайшую границу окна не раньше переданного времени.
 func bucketCeiling(t time.Time, size time.Duration) time.Time {
 	// pgx передаёт значения timestamptz с точностью до микросекунды.
 	t = t.Truncate(time.Microsecond)
@@ -135,6 +141,7 @@ func aggregateHeaders(w http.ResponseWriter, format string) {
 	}
 }
 
+// encodeCSV отдаёт поля агрегата в порядке, заданном заголовком CSV.
 func encodeCSV(w io.Writer, rows []model.Aggregate) {
 	cw := csv.NewWriter(w)
 	defer cw.Flush()

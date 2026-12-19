@@ -10,6 +10,7 @@ import (
 	"telemetry/internal/model"
 )
 
+// Проверяем количество, сумму и экстремумы аккумулятора на известном ряду.
 func TestAccumulator(t *testing.T) {
 	acc := &accumulator{}
 	acc.add(10.0)
@@ -50,6 +51,7 @@ func TestEngineEnqueue(t *testing.T) {
 	}
 }
 
+// Проверяем пустые списки, ограничение по белому списку и блокировку по чёрному.
 func TestEngineACL(t *testing.T) {
 	cfg := config.Default()
 	eng := New(cfg, nil)
@@ -94,6 +96,7 @@ func TestEngineWindows(t *testing.T) {
 	}
 }
 
+// Тестовая функция реализует batchWriter без подключения к настоящей СУБД.
 type testWriter func(context.Context, string, int64, []model.Metric, []model.Aggregate) error
 
 func (w testWriter) WriteBatch(ctx context.Context, id string, seq int64, raw []model.Metric, aggs []model.Aggregate) error {
@@ -111,6 +114,7 @@ func TestRunRetriesSameBatchAndDrainsRaw(t *testing.T) {
 		if attempts == 1 {
 			firstID = id
 		}
+		// При повторе должны сохраниться номер, идентификатор и значения уже собранного пакета.
 		if id != firstID || seq != 1 || len(raw) != 2 || len(aggs) != 1 || aggs[0].Count != 2 || aggs[0].Sum != 40 {
 			t.Fatalf("повтор изменил пакет: id=%q seq=%d raw=%v aggs=%v", id, seq, raw, aggs)
 		}
@@ -125,6 +129,7 @@ func TestRunRetriesSameBatchAndDrainsRaw(t *testing.T) {
 			t.Fatal("запись не поставлена в очередь")
 		}
 	}
+	// Запускаем воркер с отменённым контекстом, чтобы проверить дочитывание очереди при остановке.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := eng.Run(ctx); err != nil {

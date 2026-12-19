@@ -1,3 +1,4 @@
+# Контракт HTTP API описывает методы, схемы данных и статусы для программы и панели.
 openapi: 3.0.3
 info:
   title: REST API модуля телеметрии
@@ -5,6 +6,7 @@ info:
 servers:
   - url: /
 paths:
+  # Агент передаёт пакет и получает число принятых записей либо индекс остатка при переполнении.
   /api/v1/ingest:
     post:
       summary: Принять JSON-пакет
@@ -26,6 +28,7 @@ paths:
         '400': {$ref: '#/components/responses/InvalidBatch'}
         '413': {$ref: '#/components/responses/Size'}
         '503': {$ref: '#/components/responses/Partial'}
+  # Выборка идёт по времени начала сохранённого окна, с включённой левой и исключённой правой границей.
   /api/v1/aggregates:
     get:
       summary: Получить агрегаты
@@ -87,6 +90,7 @@ paths:
                   expires_in: {type: integer}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+  # Загрузка из панели принимает файл и использует общую проверку записей на сервере.
   /api/v1/admin/upload:
     post:
       summary: Загрузить JSON или CSV
@@ -267,6 +271,7 @@ components:
         index: {type: integer, minimum: 0}
         source_id: {type: string}
         reason: {type: string}
+    # Индекс повтора относится к позиции в исходном пакете, включая ранее отклонённые записи.
     BatchResult:
       type: object
       required: [accepted, rejected, total]

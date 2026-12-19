@@ -20,6 +20,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+// Server связывает маршруты HTTP с движком, хранилищем и метриками ответов.
 type Server struct {
 	cfg        *config.Config
 	st         *store.Store
@@ -45,6 +46,7 @@ func (s *Server) Handler() http.Handler {
 	return latencyMiddleware(s.latency)(http.HandlerFunc(s.serveRoute))
 }
 
+// Методы управления проходят через requireAdmin, а вход, приём и чтение зарегистрированы отдельно.
 func (s *Server) registerRoutes() {
 	s.handle("/api/v1/ingest", http.MethodPost, s.handleIngest)
 	s.handle("/api/v1/aggregates", http.MethodGet, s.handleAggregates)
@@ -74,6 +76,7 @@ func (s *Server) handle(path, method string, handler http.HandlerFunc) {
 	s.routes[path] = append(s.routes[path], route{method, handler})
 }
 
+// Маршрут выбирается по пути и методу, а HEAD допускается для обработчиков GET.
 func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
 	routes := s.routes[r.URL.Path]
 	if len(routes) == 0 {
@@ -93,6 +96,7 @@ func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
 			allowed = append(allowed, http.MethodHead)
 		}
 	}
+	// Для существующего пути с неверным методом сообщаем допустимые методы в заголовке Allow.
 	w.Header().Set("Allow", strings.Join(allowed, ", "))
 	writeErr(w, http.StatusMethodNotAllowed, "метод не поддерживается")
 }
@@ -160,6 +164,7 @@ func (s *Server) verifyToken(tok string) error {
 	return nil
 }
 
+// requireAdmin передаёт запрос обработчику после проверки Bearer-токена.
 func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		const prefix = "Bearer "
@@ -177,7 +182,7 @@ func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// handleLogin — аутентификация с поддержкой bcrypt (ТЗ п. 4.6.3).
+// handleLogin проверяет пароль по bcrypt-хешу и выдаёт токен со сроком действия.
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Username string `json:"username"`
@@ -207,6 +212,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"token": tok, "expires_in": int(s.cfg.Auth.TokenTTL.Seconds())})
 }
 
+// handleHealth проверяет доступность СУБД с отдельным коротким тайм-аутом.
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 150*time.Millisecond)
 	defer cancel()
@@ -221,7 +227,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleMetrics — метрики производительности (ТЗ п. 4.1.3).
+// handleMetrics отдаёт измеренные задержки и целевые границы из ТЗ.
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	metrics := s.latency.Snapshot()
 	metrics["rps_target"] = 5000

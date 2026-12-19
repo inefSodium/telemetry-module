@@ -12,6 +12,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+// Config объединяет настройки HTTP, PostgreSQL, очереди, окон и входа администратора.
 type Config struct {
 	Server struct {
 		Addr         string
@@ -49,6 +50,7 @@ type Config struct {
 
 const demoPasswordHash = "$2a$10$MBRZaXfd1E0VOhAI2MisEua/H9NQZ91yBECgUTfDuURLI3BXYjFXC"
 
+// Default задаёт исходные значения для локального запуска и модульных тестов.
 func Default() *Config {
 	c := &Config{}
 	c.Server.Addr = "127.0.0.1:8080"
@@ -84,6 +86,7 @@ func Load(path string) (*Config, error) {
 			return nil, err
 		}
 	}
+	// Compose переопределяет адрес сервера и параметры подключения через окружение контейнера.
 	if v := os.Getenv("DATABASE_DSN"); v != "" {
 		c.Database.DSN = v
 	}
@@ -110,7 +113,7 @@ func Load(path string) (*Config, error) {
 	if _, err := bcrypt.Cost([]byte(c.Auth.PasswordHash)); err != nil {
 		return nil, fmt.Errorf("auth.password_hash: ожидается bcrypt-хеш: %w", err)
 	}
-	// Без постоянного ключа токены действуют только до перезапуска сервера.
+	// При случайном ключе выданные токены перестают проходить проверку после перезапуска.
 	if c.Auth.JWTSecret == "" || c.Auth.JWTSecret == "dev-secret-change-me" {
 		var key [32]byte
 		if _, err := rand.Read(key[:]); err != nil {
@@ -119,6 +122,7 @@ func Load(path string) (*Config, error) {
 		c.Auth.JWTSecret = hex.EncodeToString(key[:])
 	}
 
+	// Проверяем пределы буфера, порции сброса и входного пакета до запуска сервера.
 	if c.Ingest.BufferSize < 1 || c.Ingest.BufferSize > 100_000 || c.Ingest.FlushBatch < 1 ||
 		c.Ingest.FlushBatch > 100_000 || c.Ingest.MaxBatchItems < 1 || c.Ingest.MaxBatchItems > 5000 ||
 		c.Ingest.FlushInterval <= 0 || c.Ingest.MaxSkewPast < 0 || c.Ingest.MaxSkewFuture < 0 {
@@ -175,6 +179,7 @@ func stripComment(s string) string {
 	return s
 }
 
+// assign переводит текстовое значение в тип соответствующего поля конфигурации.
 func assign(c *Config, section, key, val string) error {
 	unq := strings.Trim(val, `"'`)
 	dur := func() (time.Duration, error) { return time.ParseDuration(unq) }

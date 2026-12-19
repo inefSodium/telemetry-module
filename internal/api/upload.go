@@ -16,6 +16,7 @@ import (
 // handleUpload принимает JSON или CSV и передаёт записи общему обработчику.
 func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
+	// Извлекаем поле file из формы, а временные файлы multipart удаляем после обработки.
 	file, header, err := r.FormFile("file")
 	if r.MultipartForm != nil {
 		defer r.MultipartForm.RemoveAll()
@@ -33,6 +34,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 	var batch model.Batch
 	var invalid map[int]string
+	// JSON декодируется в пакет целиком, а CSV сохраняет ошибки разбора по отдельным строкам.
 	switch strings.ToLower(filepath.Ext(header.Filename)) {
 	case ".json":
 		err = readJSON(file, &batch)
@@ -50,7 +52,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	s.acceptBatch(w, r, batch.Metrics, invalid)
 }
 
-// Пустой ts означает время сервера. Ошибки разбора хранят исходный индекс записи.
+// parseCSV сохраняет индексы строк с ошибками и оставляет пустую метку для подстановки серверного времени.
 func parseCSV(r io.Reader, maxItems int) ([]model.Incoming, map[int]string, error) {
 	reader := csv.NewReader(r)
 	reader.FieldsPerRecord = -1
@@ -64,6 +66,7 @@ func parseCSV(r io.Reader, maxItems int) ([]model.Incoming, map[int]string, erro
 		if err != nil {
 			return nil, nil, err
 		}
+		// В первой строке допускается заголовок, а начальная метка UTF-8 удаляется перед проверкой.
 		if first {
 			row[0] = strings.TrimPrefix(row[0], "\uFEFF")
 			if strings.EqualFold(strings.TrimSpace(row[0]), "source_id") && len(row) >= 2 && strings.EqualFold(strings.TrimSpace(row[1]), "metric") {
@@ -88,6 +91,7 @@ func parseCSV(r io.Reader, maxItems int) ([]model.Incoming, map[int]string, erro
 				}
 			}
 		}
+		// Даже ошибочная строка занимает место в срезе, чтобы индекс ответа указывал на исходную строку.
 		metrics = append(metrics, in)
 		if len(metrics) > maxItems {
 			return metrics, invalid, nil

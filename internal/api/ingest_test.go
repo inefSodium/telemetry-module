@@ -13,6 +13,7 @@ import (
 	"telemetry/internal/model"
 )
 
+// Создаём HTTP-запрос в памяти и проверяем ответ без запуска Docker или подключения к БД.
 func TestHandleIngest_ValidBatch(t *testing.T) {
 	cfg := config.Default()
 	eng := agg.New(cfg, nil)
@@ -86,6 +87,7 @@ func TestHandleIngest_EmptyBatch(t *testing.T) {
 
 func floatPtr(f float64) *float64 { return &f }
 
+// Оставляем место только для одной записи и проверяем индекс первой корректной записи, не попавшей в очередь.
 func TestIngestReportsUnprocessedSuffix(t *testing.T) {
 	cfg := config.Default()
 	cfg.Ingest.BufferSize = 1
@@ -106,6 +108,7 @@ func TestIngestReportsUnprocessedSuffix(t *testing.T) {
 	}
 }
 
+// Отдельно проверяем лишний JSON после пакета и превышение размера HTTP-тела.
 func TestIngestRejectsTrailingDocumentAndOversizeBody(t *testing.T) {
 	cfg := config.Default()
 	cfg.Server.MaxBodyBytes = 48
@@ -126,6 +129,7 @@ func TestIngestRejectsTrailingDocumentAndOversizeBody(t *testing.T) {
 	}
 }
 
+// Ошибка метки времени сохраняет позицию строки, а пустая метка передаётся как nil.
 func TestCSVKeepsRecordIndicesAndRejectsBadTimestamps(t *testing.T) {
 	got, invalid, err := parseCSV(strings.NewReader("source_id,metric,value,ts\ns,temp,0,not-a-time\ns,temp,22,\n"), 5000)
 	if err != nil {

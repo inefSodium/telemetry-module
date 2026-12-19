@@ -13,17 +13,18 @@ import (
 	"telemetry/internal/model"
 )
 
+// предоставляет общий пул для фоновой записи и запросов чтения из HTTP API.
 type Store struct {
-	pool              *pgxpool.Pool
-	aggregateRevision atomic.Uint64
+	pool              *pgxpool.Pool // Переиспользуемые соединения с PostgreSQL.
+	aggregateRevision atomic.Uint64 // Номер версии агрегатов в ключе кэша чтения.
 }
 
-// AggregateRevision возвращает номер версии агрегатов для ключа кэша.
+// возвращает номер версии агрегатов для ключа кэша.
 func (s *Store) AggregateRevision() uint64 {
 	return s.aggregateRevision.Load()
 }
 
-// Connect ждёт готовности СУБД.
+// Connect настраивает пул PostgreSQL и возвращает его после успешного выполнения SQL.
 func Connect(ctx context.Context, dsn string, maxConns int) (*Store, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
@@ -32,10 +33,11 @@ func Connect(ctx context.Context, dsn string, maxConns int) (*Store, error) {
 	cfg.MaxConns = int32(maxConns)
 
 	var pool *pgxpool.Pool
+	// При сбое ждём готовности СУБД до исчерпания числа попыток или отмены контекста.
 	for attempt := 1; attempt <= 30; attempt++ {
 		pool, err = pgxpool.NewWithConfig(ctx, cfg)
 		if err == nil {
-			// Работает и с томами, созданными до появления маркеров записи.
+			// Команда проверяет доступность БД и создаёт служебную таблицу на существующих томах.
 			if _, err = pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS telemetry_write_progress (
      writer_id TEXT PRIMARY KEY, batch_no BIGINT NOT NULL
    )`); err == nil {
@@ -52,10 +54,13 @@ func Connect(ctx context.Context, dsn string, maxConns int) (*Store, error) {
 	return nil, fmt.Errorf("СУБД недоступна: %w", err)
 }
 
-func (s *Store) Close()                         { s.pool.Close() }
+// Close освобождает соединения после завершения работы HTTP-сервера и воркера.
+func (s *Store) Close() { s.pool.Close() }
+
+// Ping проверяет связь с базой для HTTP-метода проверки готовности.
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 
-// WriteBatch пишет сырые метрики и агрегаты в одной транзакции.
+// WriteBatch сохраняет маркер порции, исходные измерения и агрегаты одной транзакцией.
 func (s *Store) WriteBatch(ctx context.Context, writerID string, batchNo int64, raw []model.Metric, aggs []model.Aggregate) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -63,18 +68,19 @@ func (s *Store) WriteBatch(ctx context.Context, writerID string, batchNo int64, 
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
-	// Маркер фиксируется в той же транзакции: при неясном результате
-	// COMMIT повтор с тем же номером не продублирует данные.
+	// Маркер продвигается только вперёд и фиксируется в одной транзакции с данными.
 	claimed, err := tx.Exec(ctx, `INSERT INTO telemetry_write_progress (writer_id, batch_no)
   VALUES ($1, $2) ON CONFLICT (writer_id) DO UPDATE SET batch_no = EXCLUDED.batch_no
   WHERE telemetry_write_progress.batch_no < EXCLUDED.batch_no`, writerID, batchNo)
 	if err != nil {
 		return err
 	}
+	// Если этот номер уже учтён для воркера, повторная запись данных не нужна.
 	if claimed.RowsAffected() == 0 {
 		return nil
 	}
 
+	// COPY записывает исходные измерения без отдельного INSERT на каждое значение.
 	if len(raw) > 0 {
 		if _, err = tx.CopyFrom(ctx,
 			pgx.Identifier{"metrics_raw"},
@@ -99,6 +105,7 @@ func (s *Store) WriteBatch(ctx context.Context, writerID string, batchNo int64, 
     min_v = LEAST(metrics_agg.min_v, EXCLUDED.min_v),
     max_v = GREATEST(metrics_agg.max_v, EXCLUDED.max_v),
     avg_v = (metrics_agg.sum_v + EXCLUDED.sum_v) / (metrics_agg.cnt + EXCLUDED.cnt)`
+		// Пакет отправляет обновления готовых окон по одному соединению в текущей транзакции.
 		b := &pgx.Batch{}
 		for _, a := range aggs {
 			b.Queue(q, a.WindowSize, a.Bucket, a.SourceID, a.Metric,
@@ -117,14 +124,13 @@ func (s *Store) WriteBatch(ctx context.Context, writerID string, batchNo int64, 
 	}
 	err = tx.Commit(ctx)
 	if len(aggs) > 0 {
-		// Даже если ответ на COMMIT потерян, транзакция могла завершиться.
-		// Меняем версию, чтобы последующие запросы перечитали агрегаты.
+		// Меняем ревизию и при ошибке COMMIT, поскольку транзакция могла сохраниться без подтверждения.
 		s.aggregateRevision.Add(1)
 	}
 	return err
 }
 
-// QueryFilter — параметры выборки агрегатов.
+// QueryFilter задаёт диапазон по началу окна, длительность и необязательные фильтры.
 type QueryFilter struct {
 	From, To time.Time
 	Window   string
@@ -133,6 +139,7 @@ type QueryFilter struct {
 	Limit    int
 }
 
+// QueryAggregates возвращает сохранённые строки агрегатов, начиная с самых новых окон.
 func (s *Store) QueryAggregates(ctx context.Context, f QueryFilter) ([]model.Aggregate, error) {
 	var (
 		sb   strings.Builder
@@ -172,6 +179,7 @@ func (s *Store) QueryAggregates(ctx context.Context, f QueryFilter) ([]model.Agg
 	return out, rows.Err()
 }
 
+// LogValidationErrors сохраняет причины отказов отдельно от исходных измерений.
 func (s *Store) LogValidationErrors(ctx context.Context, errs []model.ValidationError) error {
 	if len(errs) == 0 {
 		return nil
@@ -187,12 +195,14 @@ func (s *Store) LogValidationErrors(ctx context.Context, errs []model.Validation
 	return err
 }
 
+// ErrorRow описывает сохранённую ошибку, где время регистрации назначает БД.
 type ErrorRow struct {
 	TS       time.Time `json:"ts"`
 	SourceID string    `json:"source_id"`
 	Reason   string    `json:"reason"`
 }
 
+// RecentErrors читает историю из БД отдельно от последних ошибок в памяти движка.
 func (s *Store) RecentErrors(ctx context.Context, limit int) ([]ErrorRow, error) {
 	rows, err := s.pool.Query(ctx,
 		`SELECT ts, COALESCE(source_id,''), reason FROM validation_errors

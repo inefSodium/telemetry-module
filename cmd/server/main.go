@@ -34,6 +34,7 @@ func run(configPath string) error {
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
 
+	// Общий Store используется воркером для записи и HTTP-обработчиками для чтения.
 	st, err := store.Connect(ctx, cfg.Database.DSN, cfg.Database.MaxConns)
 	if err != nil {
 		return err
@@ -45,6 +46,7 @@ func run(configPath string) error {
 	workerCtx, stopWorker := context.WithCancel(context.Background())
 	defer stopWorker()
 	done := make(chan error, 1)
+	// Фоновая горутина читает очередь независимо от обработки HTTP-запросов.
 	go func() { done <- eng.Run(workerCtx) }()
 
 	srv := &http.Server{
@@ -61,6 +63,7 @@ func run(configPath string) error {
 		serve <- srv.ListenAndServe()
 	}()
 
+	// Основной поток ждёт сигнала остановки или завершения сервера либо воркера.
 	var runErr error
 	select {
 	case <-ctx.Done():
@@ -73,6 +76,7 @@ func run(configPath string) error {
 		return runErr
 	}
 
+	// Сначала завершаем приём HTTP-запросов, затем передаём воркеру сигнал дочитать очередь.
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Server.ReadTimeout+cfg.Server.WriteTimeout)
 	err = srv.Shutdown(shutdownCtx)
 	cancel()
