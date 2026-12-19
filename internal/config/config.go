@@ -12,26 +12,26 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// Config объединяет настройки HTTP, PostgreSQL, очереди, окон и входа администратора.
+// объединяет настройки HTTP, PostgreSQL, очереди, окон и входа администратора
 type Config struct {
 	Server struct {
 		Addr         string
-		ReadTimeout  time.Duration
-		WriteTimeout time.Duration
+		ReadTimeout  time.Duration //время на чтение HTTP запроса
+		WriteTimeout time.Duration // время на  запись ответа сервером
 		MaxBodyBytes int64
 	}
 	Database struct {
 		DSN      string
-		MaxConns int
+		MaxConns int //максимальное количество подключений к БД
 	}
 	Ingest struct {
 		BufferSize     int
-		FlushInterval  time.Duration
+		FlushInterval  time.Duration //Сброс данных в БД
 		FlushBatch     int
-		MaxBatchItems  int
+		MaxBatchItems  int //Кол-во измерений в однои пакете
 		MaxSkewFuture  time.Duration
 		MaxSkewPast    time.Duration
-		AllowedSources []string
+		AllowedSources []string //доппериод ожидани для точной записи
 		BlockedSources []string
 	}
 	Aggregation struct {
@@ -74,7 +74,7 @@ func Default() *Config {
 	return c
 }
 
-// Load накладывает настройки файла на значения по умолчанию, затем применяет переменные окружения.
+// накладывает настройки на значения по умолчанию, затем применяет переменные окружения.
 func Load(path string) (*Config, error) {
 	c := Default()
 	if path != "" {
@@ -145,7 +145,7 @@ func Load(path string) (*Config, error) {
 	return c, nil
 }
 
-// parseYAML поддерживает секции с парами «ключ: значение» из config.yaml.
+// поддерживает секции с парами «ключ: значение» из config.yaml.
 func parseYAML(src string, c *Config) error {
 	section := ""
 	for n, line := range strings.Split(src, "\n") {

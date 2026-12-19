@@ -25,8 +25,8 @@ type Server struct {
 	cfg        *config.Config
 	st         *store.Store
 	eng        *agg.Engine
-	routes     map[string][]route
-	latency    *LatencyMetrics
+	routes     map[string][]route //таблица маршрутов
+	latency    *LatencyMetrics    //статистика времени обработки запросов
 	aggregates aggregateCache
 }
 
@@ -72,6 +72,7 @@ type route struct {
 	handler http.HandlerFunc
 }
 
+// добавление маршрута в таблицу
 func (s *Server) handle(path, method string, handler http.HandlerFunc) {
 	s.routes[path] = append(s.routes[path], route{method, handler})
 }
@@ -101,6 +102,7 @@ func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
 	writeErr(w, http.StatusMethodNotAllowed, "метод не поддерживается")
 }
 
+// отправляет HTTP ответ в формате JSON
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
@@ -109,16 +111,18 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	}
 }
 
+// функция отправки ошибок
 func writeErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
 }
 
-// Выпуск и проверка JWT с подписью HMAC-SHA256.
+// Выпуск и проверка JWT
 
 var errBadToken = errors.New("недействительный токен")
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
+// Содание токена
 func (s *Server) issueToken(sub string) (string, error) {
 	header := b64([]byte(`{"alg":"HS256","typ":"JWT"}`))
 	payload, err := json.Marshal(map[string]any{
@@ -135,6 +139,7 @@ func (s *Server) issueToken(sub string) (string, error) {
 	return signing + "." + b64(mac.Sum(nil)), nil
 }
 
+// Проверка токена
 func (s *Server) verifyToken(tok string) error {
 	parts := strings.Split(tok, ".")
 	if len(parts) != 3 {
@@ -164,7 +169,7 @@ func (s *Server) verifyToken(tok string) error {
 	return nil
 }
 
-// requireAdmin передаёт запрос обработчику после проверки Bearer-токена.
+// передаёт запрос обработчику после проверки Bearer-токена.
 func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		const prefix = "Bearer "
@@ -182,7 +187,7 @@ func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// handleLogin проверяет пароль по bcrypt-хешу и выдаёт токен со сроком действия.
+// проверяет пароль по bcrypt-хешу и выдаёт токен со сроком действия.
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Username string `json:"username"`
@@ -212,7 +217,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"token": tok, "expires_in": int(s.cfg.Auth.TokenTTL.Seconds())})
 }
 
-// handleHealth проверяет доступность СУБД с отдельным коротким тайм-аутом.
+// проверяет доступность СУБД с отдельным коротким тайм-аутом.
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 150*time.Millisecond)
 	defer cancel()
@@ -227,7 +232,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleMetrics отдаёт измеренные задержки и целевые границы из ТЗ.
+// отдаёт измеренные задержки и целевые границы из ТЗ.
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	metrics := s.latency.Snapshot()
 	metrics["rps_target"] = 5000

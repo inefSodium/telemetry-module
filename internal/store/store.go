@@ -24,7 +24,7 @@ func (s *Store) AggregateRevision() uint64 {
 	return s.aggregateRevision.Load()
 }
 
-// Connect настраивает пул PostgreSQL и возвращает его после успешного выполнения SQL.
+// настраивает пул PostgreSQL и возвращает его после успешного выполнения SQL.
 func Connect(ctx context.Context, dsn string, maxConns int) (*Store, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
@@ -139,7 +139,7 @@ type QueryFilter struct {
 	Limit    int
 }
 
-// QueryAggregates возвращает сохранённые строки агрегатов, начиная с самых новых окон.
+// возвращает сохранённые строки агрегатов, начиная с самых новых окон.
 func (s *Store) QueryAggregates(ctx context.Context, f QueryFilter) ([]model.Aggregate, error) {
 	var (
 		sb   strings.Builder
@@ -222,7 +222,7 @@ func (s *Store) RecentErrors(ctx context.Context, limit int) ([]ErrorRow, error)
 	return out, rows.Err()
 }
 
-// Sources возвращает идентификаторы источников из сохранённых агрегатов.
+// возвращает идентификаторы источников из сохранённых агрегатов.
 func (s *Store) Sources(ctx context.Context) ([]string, error) {
 	rows, err := s.pool.Query(ctx,
 		`SELECT DISTINCT source_id FROM metrics_agg ORDER BY source_id LIMIT 500`)

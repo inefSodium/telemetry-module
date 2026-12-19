@@ -14,22 +14,22 @@ import (
 	"telemetry/internal/model"
 )
 
-// Stats хранит счётчики приёма, записи и агрегации, доступные из разных горутин.
+// хранит счётчики приёма, записи и агрегации, доступные из разных горутин
 type Stats struct {
-	Accepted     atomic.Int64 // Число записей, поставленных в очередь.
-	Rejected     atomic.Int64 // Число записей, отклонённых при проверке.
-	Batches      atomic.Int64 // Число запросов к /ingest, включая запросы с неверным JSON.
-	Flushed      atomic.Int64 // Число исходных измерений в успешно записанных порциях.
-	FlushErrors  atomic.Int64 // Число неудачных попыток записать порцию в СУБД.
-	Dropped      atomic.Int64 // Число неудачных попыток передать запись в канал.
-	WindowsFlush atomic.Int64 // Число агрегатов, сохранённых при сбросах, включая части окна.
-	OpenWindows  atomic.Int64 // Текущее число аккумуляторов в карте открытых окон.
-	LastFlushMs  atomic.Int64 // Длительность последней успешной попытки записи в миллисекундах.
-	IngestNs     atomic.Int64 // Суммарная длительность успешных постановок в канал в наносекундах.
-	IngestCount  atomic.Int64 // Число замеров, по которым считается среднее время постановки в канал.
+	Accepted     atomic.Int64 // Число записей, поставленных в очередь
+	Rejected     atomic.Int64 // Число записей, отклонённых при проверке
+	Batches      atomic.Int64 // Число запросов к /ingest, включая запросы с неверным JSON
+	Flushed      atomic.Int64 // Число исходных измерений в успешно записанных порциях
+	FlushErrors  atomic.Int64 // Число неудачных попыток записать порцию в СУБД
+	Dropped      atomic.Int64 // Число неудачных попыток передать запись в канал
+	WindowsFlush atomic.Int64 // Число агрегатов, сохранённых при сбросах, включая части окна
+	OpenWindows  atomic.Int64 // Текущее число аккумуляторов в карте открытых окон
+	LastFlushMs  atomic.Int64 // Длительность последней успешной попытки записи в миллисекундах
+	IngestNs     atomic.Int64 // Суммарная длительность успешных постановок в канал в наносекундах
+	IngestCount  atomic.Int64 // Число замеров, по которым считается среднее время постановки в канал
 }
 
-// windowKey отделяет окна разной длительности, источники и метрики даже при одинаковом времени начала.
+// отделяет окна разной длительности, источники и метрики даже при одинаковом времени начала
 type windowKey struct {
 	size   time.Duration
 	bucket time.Time
@@ -37,7 +37,7 @@ type windowKey struct {
 	metric string
 }
 
-// accumulator хранит статистику окна без массива отдельных значений.
+// accumulator хранит статистику окна без массива отдельных значений
 type accumulator struct {
 	cnt      int64
 	sum      float64
@@ -45,7 +45,7 @@ type accumulator struct {
 }
 
 func (a *accumulator) add(v float64) {
-	// Первое измерение задаёт оба экстремума, даже если его значение отрицательное.
+	// Первое измерение задаёт оба экстремума, даже если его значение отрицательное
 	if a.cnt == 0 {
 		a.min, a.max = v, v
 	} else {
@@ -60,12 +60,12 @@ func (a *accumulator) add(v float64) {
 	a.sum += v
 }
 
-// batchWriter задаёт только операцию записи, чтобы движок можно было тестировать без СУБД.
+// batchWriter задаёт только операцию записи, чтобы движок можно было тестировать без СУБД
 type batchWriter interface {
 	WriteBatch(ctx context.Context, writerID string, batchNo int64, raw []model.Metric, aggregates []model.Aggregate) error
 }
 
-// Engine связывает очередь проверенных измерений с фоновой агрегацией и записью порциями.
+// связывает очередь проверенных измерений с фоновой агрегацией и записью порциями.
 type Engine struct {
 	cfg   *config.Config
 	st    batchWriter
@@ -86,7 +86,7 @@ type Engine struct {
 	recent   []model.ValidationError
 }
 
-// New создаёт очередь, начальные списки и набор окон до запуска фонового воркера.
+// создаёт очередь, начальные списки и набор окон до запуска фонового воркера.
 func New(cfg *config.Config, st batchWriter) *Engine {
 	return &Engine{
 		cfg:     cfg,
@@ -98,7 +98,7 @@ func New(cfg *config.Config, st batchWriter) *Engine {
 	}
 }
 
-// toSet хранит каждый идентификатор один раз и позволяет проверить его наличие по ключу.
+// хранит каждый идентификатор один раз и позволяет проверить его наличие по ключу.
 func toSet(xs []string) map[string]bool {
 	m := make(map[string]bool, len(xs))
 	for _, x := range xs {
@@ -151,7 +151,7 @@ func (e *Engine) Windows() []string {
 	return out
 }
 
-// IsWindow проверяет стандартное строковое представление длительности после нормализации в API.
+// проверяет стандартное строковое представление длительности после нормализации в API.
 func (e *Engine) IsWindow(s string) bool {
 	e.windowsMu.RLock()
 	defer e.windowsMu.RUnlock()
@@ -163,7 +163,7 @@ func (e *Engine) IsWindow(s string) bool {
 	return false
 }
 
-// uniqueWindows убирает дубликаты длительностей, чтобы одно измерение не учитывалось дважды.
+// убирает дубликаты длительностей, чтобы одно измерение не учитывалось дважды.
 func uniqueWindows(ds []time.Duration) []time.Duration {
 	seen := make(map[time.Duration]bool, len(ds))
 	out := make([]time.Duration, 0, len(ds))
@@ -176,14 +176,14 @@ func uniqueWindows(ds []time.Duration) []time.Duration {
 	return out
 }
 
-// SetWindows заменяет набор для последующей обработки, не пересчитывая сохранённые данные.
+// заменяет набор для последующей обработки, не пересчитывая сохранённые данные.
 func (e *Engine) SetWindows(ds []time.Duration) {
 	e.windowsMu.Lock()
 	e.windows = uniqueWindows(ds)
 	e.windowsMu.Unlock()
 }
 
-// Enqueue передаёт запись в канал, если это можно сделать сразу, иначе возвращает false.
+// передаёт запись в канал, если это можно сделать сразу, иначе возвращает false.
 func (e *Engine) Enqueue(m model.Metric) bool {
 	start := time.Now()
 	select {
@@ -199,7 +199,7 @@ func (e *Engine) Enqueue(m model.Metric) bool {
 	}
 }
 
-// NoteRejected добавляет ошибки пакета в общий счётчик и хранит последние 200 записей в памяти.
+// добавляет ошибки пакета в общий счётчик и хранит последние 200 записей в памяти.
 func (e *Engine) NoteRejected(n int, errs []model.ValidationError) {
 	e.Stats.Rejected.Add(int64(n))
 	e.recentMu.Lock()
@@ -210,7 +210,7 @@ func (e *Engine) NoteRejected(n int, errs []model.ValidationError) {
 	e.recentMu.Unlock()
 }
 
-// RecentErrors копирует журнал под мьютексом, чтобы вызывающий код получил независимый срез.
+// копирует журнал под мьютексом, чтобы вызывающий код получил независимый срез.
 func (e *Engine) RecentErrors() []model.ValidationError {
 	e.recentMu.Lock()
 	defer e.recentMu.Unlock()

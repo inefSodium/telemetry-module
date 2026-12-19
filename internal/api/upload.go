@@ -13,10 +13,10 @@ import (
 	"telemetry/internal/model"
 )
 
-// handleUpload принимает JSON или CSV и передаёт записи общему обработчику.
+// принимает JSON или CSV и передаёт записи общему обработчику.
 func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
-	// Извлекаем поле file из формы, а временные файлы multipart удаляем после обработки.
+	// Извлекаем поле file из формы, а временные файлы удаляем после обработки
 	file, header, err := r.FormFile("file")
 	if r.MultipartForm != nil {
 		defer r.MultipartForm.RemoveAll()
@@ -24,10 +24,10 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var size *http.MaxBytesError
 		if errors.As(err, &size) {
-			writeErr(w, http.StatusRequestEntityTooLarge, "превышен размер запроса")
+			writeErr(w, http.StatusRequestEntityTooLarge, "превышен размер запроса") //413
 			return
 		}
-		writeErr(w, http.StatusBadRequest, "файл не загружен: "+err.Error())
+		writeErr(w, http.StatusBadRequest, "файл не загружен: "+err.Error()) //400
 		return
 	}
 	defer file.Close()
@@ -45,7 +45,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "ошибка чтения файла: "+err.Error())
+		writeErr(w, http.StatusBadRequest, "ошибка чтения файла: "+err.Error()) //400
 		return
 	}
 	// Импорт файлов использует общую проверку и тот же буфер, что и приём запросов от агентов.
@@ -55,7 +55,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 // parseCSV сохраняет индексы строк с ошибками и оставляет пустую метку для подстановки серверного времени.
 func parseCSV(r io.Reader, maxItems int) ([]model.Incoming, map[int]string, error) {
 	reader := csv.NewReader(r)
-	reader.FieldsPerRecord = -1
+	reader.FieldsPerRecord = -1 //разное колво полей
 	var metrics []model.Incoming
 	invalid := make(map[int]string)
 	for first := true; ; first = false {

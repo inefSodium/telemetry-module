@@ -1,0 +1,1 @@
+go run ./cmd/loadgen -http-rps 5000 -workers 160 -batch 1 -d 15s -max-latency 200ms

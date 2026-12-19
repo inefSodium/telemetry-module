@@ -1,0 +1,7 @@
+source_id,metric,value
+demo-01,temperature,10
+demo-01,temperature,20
+demo-01,temperature,30
+demo-01,temperature,40
+demo-01,temperature,50
+demo-01,temperature,abc

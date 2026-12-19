@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	aggregateCacheTTL   = time.Second
+	aggregateCacheTTL   = time.Second //время хранения ответа
 	aggregateCacheSlots = 256
 	aggregateCacheBytes = 32 << 10
 )

@@ -7,20 +7,21 @@ import (
 	"time"
 )
 
-// LatencyMetrics хранит недавние замеры для перцентилей и максимум с момента запуска.
+// хранит недавние замеры для перцентилей и максимум с момента запуска.
 type LatencyMetrics struct {
-	mu       sync.Mutex
-	samples  []time.Duration
+	mu       sync.Mutex      //для защиты общих данных
+	samples  []time.Duration //	массив последних измерений задержки
 	maxSize  int
 	next     int
 	requests uint64
-	maximum  time.Duration
+	maximum  time.Duration // максимальная задержка с момента запуска
 }
 
 func NewLatencyMetrics(maxSize int) *LatencyMetrics {
 	return &LatencyMetrics{samples: make([]time.Duration, 0, maxSize), maxSize: maxSize}
 }
 
+// сохранение измерения
 func (lm *LatencyMetrics) Observe(d time.Duration) {
 	lm.mu.Lock()
 	defer lm.mu.Unlock()
@@ -37,6 +38,7 @@ func (lm *LatencyMetrics) Observe(d time.Duration) {
 	}
 }
 
+// расчет статистики
 func (lm *LatencyMetrics) Snapshot() map[string]any {
 	lm.mu.Lock()
 	// Сортируем копию после снятия блокировки, чтобы не задерживать запись новых замеров.

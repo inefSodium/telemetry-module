@@ -14,7 +14,9 @@ import (
 	"telemetry/internal/model"
 )
 
-// Один шаблон используется для идентификатора источника и имени метрики.
+// прием и валидация
+
+// допустимый формат идентификаторов
 var idRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`)
 
 // readJSON читает один JSON-документ и отклоняет лишние данные после него.
@@ -23,7 +25,6 @@ func readJSON(r io.Reader, dst any) error {
 	if err := dec.Decode(dst); err != nil {
 		return err
 	}
-	// После первого объекта допускается только конец потока, включая пробельный хвост.
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
 		if err != nil {
 			return err
@@ -33,9 +34,9 @@ func readJSON(r io.Reader, dst any) error {
 	return nil
 }
 
-// handleIngest ограничивает размер тела, читает JSON и передаёт измерения общему обработчику.
+// прием по API в формате запроса
 func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
-	s.eng.Stats.Batches.Add(1) // Учитываем запрос ещё до проверки тела.
+	s.eng.Stats.Batches.Add(1)
 	var batch model.Batch
 	if err := readJSON(http.MaxBytesReader(w, r.Body, s.cfg.Server.MaxBodyBytes), &batch); err != nil {
 		var size *http.MaxBytesError
@@ -49,23 +50,22 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 	s.acceptBatch(w, r, batch.Metrics, nil)
 }
 
-// acceptBatch обрабатывает записи по порядку и сохраняет их исходные индексы в ответе.
+// Обработка пакета измерений
 func (s *Server) acceptBatch(w http.ResponseWriter, r *http.Request, metrics []model.Incoming, parseErrors map[int]string) {
+	//400
 	if len(metrics) == 0 {
 		writeErr(w, http.StatusBadRequest, "пустой пакет: поле metrics обязательно")
 		return
 	}
-	// Лимит числа измерений действует отдельно от лимита размера тела HTTP-запроса.
+	//413
 	if len(metrics) > s.cfg.Ingest.MaxBatchItems {
 		writeErr(w, http.StatusRequestEntityTooLarge, "превышен размер пакета")
 		return
 	}
 	now := time.Now()
-	// Индекс конца пакета означает, что повтор с конкретной записи пока не требуется.
 	accepted, nextIndex := 0, len(metrics)
 	var errs []model.ValidationError
 	for i, in := range metrics {
-		// Импорт CSV может передать ошибку разбора строки, а для обычного JSON карта пуста.
 		reason := parseErrors[i]
 		var m model.Metric
 		if reason == "" {
@@ -76,7 +76,6 @@ func (s *Server) acceptBatch(w http.ResponseWriter, r *http.Request, metrics []m
 			if !idRe.MatchString(source) {
 				source = ""
 			}
-			// В журнале сохраняем индекс записи и причину, а идентификатор источника добавляем только при корректном формате.
 			errs = append(errs, model.ValidationError{Index: i, SourceID: source, Reason: reason})
 			continue
 		}
@@ -90,7 +89,6 @@ func (s *Server) acceptBatch(w http.ResponseWriter, r *http.Request, metrics []m
 
 	resp := map[string]any{"accepted": accepted, "rejected": len(errs), "total": len(metrics)}
 	if len(errs) > 0 {
-		// Обновляем журнал в памяти и отдельно пытаемся сохранить причины в СУБД до ответа.
 		s.eng.NoteRejected(len(errs), errs)
 		if s.st != nil {
 			ctx, cancel := context.WithTimeout(r.Context(), 100*time.Millisecond)
@@ -100,7 +98,6 @@ func (s *Server) acceptBatch(w http.ResponseWriter, r *http.Request, metrics []m
 				log.Printf("запись журнала валидации: %v", err)
 			}
 		}
-		// Счётчик отражает все ошибки, а ответ содержит подробности только о первых 20.
 		resp["errors"] = errs[:min(len(errs), 20)]
 	}
 
@@ -117,7 +114,7 @@ func (s *Server) acceptBatch(w http.ResponseWriter, r *http.Request, metrics []m
 	writeJSON(w, code, resp)
 }
 
-// validate возвращает проверенное измерение и пустую строку либо первую причину отклонения.
+// проверка измерения
 func (s *Server) validate(in model.Incoming, now time.Time) (model.Metric, string) {
 	if !idRe.MatchString(in.SourceID) {
 		return model.Metric{}, "source_id: обязателен, 1..64 символа [A-Za-z0-9._:-]"
@@ -128,7 +125,6 @@ func (s *Server) validate(in model.Incoming, now time.Time) (model.Metric, strin
 	if !idRe.MatchString(in.Metric) {
 		return model.Metric{}, "metric: обязателен, 1..64 символа [A-Za-z0-9._:-]"
 	}
-	// Проверяем наличие числа до разыменования указателя, чтобы принять явно переданный ноль.
 	if in.Value == nil {
 		return model.Metric{}, "value: обязательное числовое поле"
 	}
@@ -139,7 +135,6 @@ func (s *Server) validate(in model.Incoming, now time.Time) (model.Metric, strin
 	// Без метки источника используем одно серверное время для всех записей пакета.
 	ts := now
 	if in.TS != nil {
-		// Переданную метку переводим в UTC и сверяем с допустимым отклонением от времени сервера.
 		ts = time.UnixMilli(*in.TS).UTC()
 		if ts.After(now.Add(s.cfg.Ingest.MaxSkewFuture)) {
 			return model.Metric{}, "ts: метка времени в будущем"

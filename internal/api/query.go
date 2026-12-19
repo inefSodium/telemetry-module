@@ -14,7 +14,7 @@ import (
 	"telemetry/internal/store"
 )
 
-// handleAggregates проверяет параметры и возвращает сохранённые результаты в JSON или CSV.
+// проверяет параметры и возвращает сохранённые результаты в JSON или CSV.
 func (s *Server) handleAggregates(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
@@ -121,7 +121,7 @@ type aggregateResponse struct {
 	Data   []model.Aggregate `json:"data"`
 }
 
-// bucketCeiling возвращает ближайшую границу окна не раньше переданного времени.
+// возвращает ближайшую границу окна не раньше переданного времени.
 func bucketCeiling(t time.Time, size time.Duration) time.Time {
 	// pgx передаёт значения timestamptz с точностью до микросекунды.
 	t = t.Truncate(time.Microsecond)
@@ -141,7 +141,7 @@ func aggregateHeaders(w http.ResponseWriter, format string) {
 	}
 }
 
-// encodeCSV отдаёт поля агрегата в порядке, заданном заголовком CSV.
+// отдаёт поля агрегата в порядке, заданном заголовком CSV.
 func encodeCSV(w io.Writer, rows []model.Aggregate) {
 	cw := csv.NewWriter(w)
 	defer cw.Flush()
